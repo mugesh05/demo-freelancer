@@ -20,7 +20,9 @@ export default function Login() {
     setSubmitting(true)
     try {
       const user = await login(email, password)
-      const dest = location.state?.from || (user.role === 'client' ? '/client-dashboard' : '/dashboard')
+      if (!user) throw new Error('Unable to load user profile. Please try again.')
+      const roleHome = user.role === 'admin' ? '/admin' : user.role === 'client' ? '/client-dashboard' : '/dashboard'
+      const dest = location.state?.from || roleHome
       navigate(dest, { replace: true })
     } catch (err) {
       setError(err.message || 'Unable to log in. Please check your credentials.')

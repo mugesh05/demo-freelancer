@@ -27,12 +27,16 @@ export async function api(path, options = {}) {
     body: !isForm && options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body,
   })
 
-  const data = await res.json().catch(() => ({}))
+  const contentType = res.headers.get('content-type') || ''
+  const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {}
   if (!res.ok) {
     const err = new Error(data.error || `Request failed (${res.status})`)
     err.status = res.status
     err.data = data
     throw err
+  }
+  if (!contentType.includes('application/json')) {
+    throw new Error('Backend API is unreachable (received non-JSON response). Ensure the server is running on port 5000.')
   }
   return data
 }

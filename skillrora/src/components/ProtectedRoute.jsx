@@ -13,12 +13,12 @@ export default function ProtectedRoute({ children, roles }) {
     )
   }
 
-  if (!user) {
+  if (!user || !user.role) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />
   }
 
   if (roles && !roles.includes(user.role)) {
-    const fallback = user.role === 'client' ? '/client-dashboard' : '/dashboard'
+    const fallback = user.role === 'admin' ? '/admin' : user.role === 'client' ? '/client-dashboard' : '/dashboard'
     return <Navigate to={fallback} replace />
   }
 

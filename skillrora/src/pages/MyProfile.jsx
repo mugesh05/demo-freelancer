@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Edit2, ExternalLink, MapPin, Star, Upload } from 'lucide-react'
+import { ArrowLeftRight, Edit2, ExternalLink, MapPin, Star, Upload } from 'lucide-react'
 import Header from '../components/Header.jsx'
 import Footer from '../components/Footer.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
@@ -22,7 +22,8 @@ function ProfileCompletion({ pct }) {
 }
 
 export default function MyProfile() {
-  const { user, setUser } = useAuth()
+  const { user, setUser, switchMode } = useAuth()
+  const [switchingMode, setSwitchingMode] = useState(false)
   const navigate = useNavigate()
   const [dash, setDash] = useState(null)
   const [editing, setEditing] = useState(false)
@@ -144,6 +145,47 @@ export default function MyProfile() {
         <div className="sk-grid-2" style={{ alignItems: 'start', gap: 24 }}>
           {/* Left column: avatar + summary stats */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            {user.role !== 'admin' && (
+              <section className="sk-card">
+                <span className="sk-badge blue" style={{ marginBottom: 8 }}>ACCOUNT MODE</span>
+                <h2 style={{ margin: '0 0 6px', fontSize: 17 }}>
+                  {user.role === 'client' ? 'Buyer Mode Active' : 'Seller Mode Active'}
+                </h2>
+                <p style={{ margin: '0 0 14px', fontSize: 13, color: 'var(--sk-muted)', lineHeight: 1.5 }}>
+                  {user.role === 'client'
+                    ? 'Switch to Seller Mode anytime to offer services, create gigs, and earn on Skillrora using this same account.'
+                    : 'Switch to Buyer Mode anytime to post projects and hire freelancers using this same account.'}
+                </p>
+                <button
+                  type="button"
+                  className="sk-btn sk-btn-primary sk-btn-sm"
+                  style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                  disabled={switchingMode}
+                  onClick={async () => {
+                    setSwitchingMode(true)
+                    setMsg({ type: '', text: '' })
+                    try {
+                      const target = user.role === 'client' ? 'seller' : 'buyer'
+                      const updated = await switchMode(target)
+                      setMsg({
+                        type: 'success',
+                        text: updated.role === 'freelancer'
+                          ? 'Switched to Seller Mode! Complete your headline, skills, and bio to attract clients.'
+                          : 'Switched to Buyer Mode! Your projects, orders, and messages are preserved.',
+                      })
+                      if (updated.role === 'freelancer') setEditing(true)
+                    } catch (err) {
+                      setMsg({ type: 'error', text: err.message })
+                    } finally {
+                      setSwitchingMode(false)
+                    }
+                  }}
+                >
+                  <ArrowLeftRight size={14} />
+                  {switchingMode ? 'Switching...' : (user.role === 'client' ? 'Switch to Seller Mode' : 'Switch to Buyer Mode')}
+                </button>
+              </section>
+            )}
             <section className="sk-card">
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 12 }}>
                 <div style={{ position: 'relative' }}>

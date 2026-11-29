@@ -1,13 +1,10 @@
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import Header from '../components/Header.jsx'
 import Footer from '../components/Footer.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 
 export default function Signup() {
-  const [params] = useSearchParams()
-  const initialRole = params.get('role') === 'freelancer' ? 'freelancer' : 'client'
-  const [role, setRole] = useState(initialRole)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [title, setTitle] = useState('')
@@ -26,8 +23,9 @@ export default function Signup() {
     }
     setSubmitting(true)
     try {
-      const user = await register({ name, email, password, role, title })
-      navigate(user.role === 'client' ? '/client-dashboard' : '/dashboard', { replace: true })
+      const user = await register({ name, email, password, title })
+      if (!user) throw new Error('Unable to load user profile. Please try again.')
+      navigate('/select-role', { replace: true })
     } catch (err) {
       setError(err.message || 'Could not create account.')
     } finally {
@@ -38,44 +36,13 @@ export default function Signup() {
   return (
     <div className="page">
       <Header />
-      <main className="sk-container" style={{ maxWidth: 620, paddingTop: 36 }}>
+      <main className="sk-container" style={{ maxWidth: 540, paddingTop: 36 }}>
         <form className="sk-card" onSubmit={handleSubmit}>
           <span className="sk-badge blue" style={{ marginBottom: 10 }}>JOIN SKILLRORA</span>
           <h1 style={{ margin: '0 0 6px', fontSize: 28 }}>Create your account</h1>
-          <p style={{ color: 'var(--sk-muted)', fontSize: 14, margin: '0 0 22px' }}>Choose how you want to use Skillrora.</p>
-
-          <div className="sk-grid-2" style={{ marginBottom: 20 }}>
-            <button
-              type="button"
-              onClick={() => setRole('client')}
-              className="sk-card"
-              style={{
-                textAlign: 'left',
-                padding: 16,
-                cursor: 'pointer',
-                borderColor: role === 'client' ? 'var(--sk-primary)' : 'var(--sk-border)',
-                background: role === 'client' ? 'var(--sk-primary-soft)' : 'var(--sk-surface)',
-              }}
-            >
-              <strong style={{ display: 'block', marginBottom: 4 }}>I&rsquo;m a Client</strong>
-              <span style={{ fontSize: 13, color: 'var(--sk-muted)' }}>Post projects, hire freelancers, and manage orders.</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setRole('freelancer')}
-              className="sk-card"
-              style={{
-                textAlign: 'left',
-                padding: 16,
-                cursor: 'pointer',
-                borderColor: role === 'freelancer' ? 'var(--sk-primary)' : 'var(--sk-border)',
-                background: role === 'freelancer' ? 'var(--sk-primary-soft)' : 'var(--sk-surface)',
-              }}
-            >
-              <strong style={{ display: 'block', marginBottom: 4 }}>I&rsquo;m a Freelancer</strong>
-              <span style={{ fontSize: 13, color: 'var(--sk-muted)' }}>Offer services, apply to projects, and get paid.</span>
-            </button>
-          </div>
+          <p style={{ color: 'var(--sk-muted)', fontSize: 14, margin: '0 0 22px' }}>
+            One unified account gives you access to both Buyer and Seller modes.
+          </p>
 
           {error && <div className="sk-alert error" role="alert">{error}</div>}
 
@@ -88,8 +55,8 @@ export default function Signup() {
             <input id="su-email" className="sk-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required />
           </div>
           <div className="sk-field">
-            <label htmlFor="su-title">{role === 'freelancer' ? 'Professional headline' : 'Company or role (optional)'}</label>
-            <input id="su-title" className="sk-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={role === 'freelancer' ? 'Full-Stack React Developer' : 'Founder, Acme Studio'} />
+            <label htmlFor="su-title">Headline or Company (optional)</label>
+            <input id="su-title" className="sk-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Full-Stack Developer / Founder" />
           </div>
           <div className="sk-field">
             <label htmlFor="su-pass">Password (min 8 characters)</label>
@@ -97,7 +64,7 @@ export default function Signup() {
           </div>
 
           <button className="sk-btn sk-btn-primary" style={{ width: '100%', marginTop: 6 }} type="submit" disabled={submitting}>
-            {submitting ? 'Creating account...' : `Create ${role === 'client' ? 'Client' : 'Freelancer'} Account`}
+            {submitting ? 'Creating account...' : 'Create Account'}
           </button>
 
           <p style={{ textAlign: 'center', margin: '18px 0 0', fontSize: 14, color: 'var(--sk-muted)' }}>

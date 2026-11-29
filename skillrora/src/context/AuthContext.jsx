@@ -65,6 +65,22 @@ export function AuthProvider({ children }) {
     setUnreadNotifications(0)
   }
 
+  const selectMode = async (mode) => {
+    const data = await api('/api/auth/select-role', { method: 'POST', body: { mode } })
+    if (data.token) setToken(data.token)
+    setUser(data.user)
+    await refreshNotifications()
+    return data.user
+  }
+
+  const switchMode = async (mode, extra = {}) => {
+    const data = await api('/api/auth/switch-mode', { method: 'POST', body: { mode, ...extra } })
+    if (data.token) setToken(data.token)
+    setUser(data.user)
+    await refreshNotifications()
+    return data.user
+  }
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -77,6 +93,8 @@ export function AuthProvider({ children }) {
       login,
       register,
       logout,
+      selectMode,
+      switchMode,
     }}>
       {children}
     </AuthContext.Provider>

@@ -31,7 +31,10 @@ function makeInitials(name) {
 }
 
 router.post('/register', (req, res) => {
-  const { name, email, password, role, title, wallet_address = '' } = req.body || {}
+  const { name, email, password, role: requestedRole, title, wallet_address = '' } = req.body || {}
+  if (requestedRole === 'admin') {
+    return res.status(403).json({ error: 'Admin role cannot be assigned during public registration.' })
+  }
   if (!name || typeof name !== 'string' || name.trim().length < 2) {
     return res.status(400).json({ error: 'Full name must be at least 2 characters.' })
   }
@@ -41,9 +44,6 @@ router.post('/register', (req, res) => {
   if (!password || String(password).length < 8) {
     return res.status(400).json({ error: 'Password must be at least 8 characters.' })
   }
-  if (!['client', 'freelancer'].includes(role)) {
-    return res.status(400).json({ error: 'Please select a valid role.' })
-  }
 
   const normalizedEmail = String(email).trim().toLowerCase()
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail)
@@ -51,18 +51,18 @@ router.post('/register', (req, res) => {
     return res.status(409).json({ error: 'An account with this email already exists.' })
   }
 
+  const role = 'client'
   const passwordHash = bcrypt.hashSync(String(password), 10)
   const initials = makeInitials(name)
   const tint = TINTS[Math.floor(Math.random() * TINTS.length)]
-  const defaultTitle = title?.trim() || (role === 'freelancer' ? 'Independent Freelancer' : role === 'admin' ? 'Administrator' : 'Client')
+  const defaultTitle = title?.trim() || 'Skillrora Member'
 
   const verificationToken = crypto.randomBytes(20).toString('hex')
   const verificationExpires = Date.now() + 24 * 60 * 60 * 1000 // 24h
   const result = db.prepare(`
-    INSERT INTO users (name, email, password_hash, role, initials, tint, title, wallet_address, email_verified, verification_token, verification_expires)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-  `).run(name.trim(), normalizedEmail, passwordHash, role, initials, tint, defaultTitle, wallet_address.trim(), verificationToken, verificationExpires)
-
+    INSERT INTO users (name, email, password_hash, role, initials, tint, title, wallet_address, email_verified, verification_token, verification_expires, mode_selected)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0)
+  `).run(name.trim(), normalizedEmail, passwordHash, role, initials, tint, defaultTitle, String(wallet_address || '').trim(), verificationToken, verificationExpires)
 
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(result.lastInsertRowid)
 
@@ -71,10 +71,8 @@ router.post('/register', (req, res) => {
     VALUES (?, 'system', 'Welcome to Skillrora!', ?, ?)
   `).run(
     user.id,
-    role === 'freelancer'
-      ? 'Complete your freelancer profile and publish your first gig to start getting hired.'
-      : 'Post your first project or explore vetted freelancers to get started.',
-    role === 'freelancer' ? '/dashboard' : role === 'admin' ? '/admin' : '/client-dashboard'
+    'Choose Buyer or Seller mode to personalize your workspace. You can switch anytime.',
+    '/select-role'
   )
 
   // Send verification email (placeholder - uses nodemailer)
@@ -107,6 +105,61 @@ router.post('/login', (req, res) => {
 
 router.get('/me', requireAuth, (req, res) => {
   res.json({ user: sanitizeUser(req.user) })
+})
+
+function normalizeMode(raw) {
+  if (raw === 'buyer' || raw === 'client') return 'client'
+  if (raw === 'seller' || raw === 'freelancer') return 'freelancer'
+  return null
+}
+
+router.post('/select-role', requireAuth, (req, res) => {
+  if (req.user.role === 'admin') {
+    return res.status(403).json({ error: 'Admin permissions cannot be modified via role selection.' })
+  }
+  const rawMode = req.body?.mode ?? req.body?.role
+  if (rawMode === 'admin') {
+    return res.status(403).json({ error: 'Admin role cannot be selected.' })
+  }
+  const targetRole = normalizeMode(rawMode)
+  if (!targetRole) {
+    return res.status(400).json({ error: 'Please select a valid mode: buyer (client) or seller (freelancer).' })
+  }
+
+  db.prepare('UPDATE users SET role = ?, mode_selected = 1 WHERE id = ?').run(targetRole, req.user.id)
+  const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id)
+  const token = signToken(updated)
+  res.json({ token, user: sanitizeUser(updated) })
+})
+
+router.post('/switch-mode', requireAuth, (req, res) => {
+  if (req.user.role === 'admin') {
+    return res.status(403).json({ error: 'Admin accounts cannot switch to buyer/seller mode.' })
+  }
+  const rawMode = req.body?.mode ?? req.body?.role
+  if (rawMode === 'admin') {
+    return res.status(403).json({ error: 'Admin role cannot be assigned.' })
+  }
+  const targetRole = rawMode
+    ? normalizeMode(rawMode)
+    : (req.user.role === 'client' ? 'freelancer' : 'client')
+
+  if (!targetRole) {
+    return res.status(400).json({ error: 'Invalid target mode. Use buyer (client) or seller (freelancer).' })
+  }
+
+  const { title } = req.body || {}
+  if (title && typeof title === 'string' && title.trim()) {
+    db.prepare('UPDATE users SET role = ?, mode_selected = 1, title = ? WHERE id = ?')
+      .run(targetRole, title.trim(), req.user.id)
+  } else {
+    db.prepare('UPDATE users SET role = ?, mode_selected = 1 WHERE id = ?')
+      .run(targetRole, req.user.id)
+  }
+
+  const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id)
+  const token = signToken(updated)
+  res.json({ token, user: sanitizeUser(updated) })
 })
 
 router.post('/forgot-password', (req, res) => {

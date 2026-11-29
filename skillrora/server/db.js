@@ -59,6 +59,7 @@ export function initDatabase() {
       verification_expires INTEGER DEFAULT NULL,
       reset_token TEXT,
       reset_expires INTEGER,
+      mode_selected INTEGER DEFAULT 1,
       created_at TEXT DEFAULT (datetime('now'))
     );
 
@@ -298,6 +299,7 @@ export function initDatabase() {
     "ALTER TABLE reviews ADD COLUMN sub_ratings_json TEXT DEFAULT '{}';",
     "ALTER TABLE orders ADD COLUMN revision_count INTEGER DEFAULT 0;",
     "ALTER TABLE orders ADD COLUMN submitted_at TEXT DEFAULT NULL;",
+    "ALTER TABLE users ADD COLUMN mode_selected INTEGER DEFAULT 1;",
   ]
 
   for (const mig of safeMigrations) {

@@ -21,6 +21,10 @@ export default function Login() {
     try {
       const user = await login(email, password)
       if (!user) throw new Error('Unable to load user profile. Please try again.')
+      if (user.role !== 'admin' && user.mode_selected === 0) {
+        navigate('/select-role', { replace: true })
+        return
+      }
       const roleHome = user.role === 'admin' ? '/admin' : user.role === 'client' ? '/client-dashboard' : '/dashboard'
       const dest = location.state?.from || roleHome
       navigate(dest, { replace: true })

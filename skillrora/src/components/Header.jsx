@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Bell, Globe, Menu, MessageSquare, Shield, Wallet, X } from 'lucide-react'
+import { ArrowLeftRight, Bell, Globe, Menu, MessageSquare, Shield, Wallet, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLanguage } from '../context/LanguageContext.jsx'
 import { useWallet } from '../context/WalletContext.jsx'
 import { api } from '../lib/api.js'
 
 export default function Header({ active }) {
-  const { user, unreadNotifications, setUnreadNotifications, logout } = useAuth()
+  const { user, unreadNotifications, setUnreadNotifications, logout, switchMode } = useAuth()
   const { lang, setLang, t, languages } = useLanguage()
   const { account, shortAccount, isConnected, connectWeb3, connectManual, switchNetwork, network, networks, disconnect } = useWallet()
   
   const [menuOpen, setMenuOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [walletModalOpen, setWalletModalOpen] = useState(false)
+  const [switchingMode, setSwitchingMode] = useState(false)
   const [manualAddr, setManualAddr] = useState('')
   const [selectedNet, setSelectedNet] = useState(network)
   const [notifs, setNotifs] = useState([])
@@ -40,6 +41,21 @@ export default function Header({ active }) {
     await logout()
     setMenuOpen(false)
     navigate('/')
+  }
+
+  const handleSwitchMode = async () => {
+    if (!user || user.role === 'admin' || switchingMode) return
+    setSwitchingMode(true)
+    try {
+      const target = user.role === 'client' ? 'seller' : 'buyer'
+      const updated = await switchMode(target)
+      setMenuOpen(false)
+      navigate(updated.role === 'client' ? '/client-dashboard' : '/dashboard')
+    } catch {
+      // ignore
+    } finally {
+      setSwitchingMode(false)
+    }
   }
 
   const handleManualSubmit = (e) => {
@@ -161,6 +177,19 @@ export default function Header({ active }) {
                   </div>
                 )}
               </div>
+              {user.role !== 'admin' && (
+                <button
+                  type="button"
+                  className="sk-btn sk-btn-outline sk-btn-sm sk-desktop-only"
+                  onClick={handleSwitchMode}
+                  disabled={switchingMode}
+                  title="Switch between Buyer and Seller mode"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                >
+                  <ArrowLeftRight size={13} />
+                  {switchingMode ? 'Switching...' : (user.role === 'client' ? 'Switch to Seller' : 'Switch to Buyer')}
+                </button>
+              )}
               <Link className="sk-user-pill sk-desktop-only" to="/my-profile">
                 <span className="sk-avatar" style={{ width: 28, height: 28, background: user.tint || '#dbeafe', fontSize: 11 }}>
                   {user.avatar_url ? <img src={user.avatar_url} alt={user.name} /> : user.initials}
@@ -203,6 +232,11 @@ export default function Header({ active }) {
             <Link to="/notifications" onClick={() => setMenuOpen(false)}>{t('notifications')} {unreadNotifications > 0 ? `(${unreadNotifications})` : ''}</Link>
             <Link to="/my-profile" onClick={() => setMenuOpen(false)}>{t('myProfile')}</Link>
             <Link to="/payments" onClick={() => setMenuOpen(false)}>{t('payments')}</Link>
+            {user?.role !== 'admin' && (
+              <button type="button" onClick={handleSwitchMode} disabled={switchingMode}>
+                {switchingMode ? 'Switching...' : (user.role === 'client' ? 'Switch to Seller Mode' : 'Switch to Buyer Mode')}
+              </button>
+            )}
             {user?.role === 'admin' && (
               <Link to="/admin" onClick={() => setMenuOpen(false)} style={{ color: '#dc2626', fontWeight: 800 }}>
                 {t('adminPanel')}

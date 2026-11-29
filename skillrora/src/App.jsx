@@ -13,6 +13,7 @@ import Projects from './pages/Projects.jsx'
 import ProjectDetail from './pages/ProjectDetail.jsx'
 import Login from './pages/Login.jsx'
 import Signup from './pages/Signup.jsx'
+import SelectRole from './pages/SelectRole.jsx'
 import ForgotPassword from './pages/ForgotPassword.jsx'
 import FreelancerDashboard from './pages/FreelancerDashboard.jsx'
 import ClientDashboard from './pages/ClientDashboard.jsx'
@@ -41,6 +42,7 @@ export default function App() {
             <Route path="/projects/:id" element={<ProjectDetail />} />
             <Route path="/login" element={<Login />} />
             <Route path="/signup" element={<Signup />} />
+            <Route path="/select-role" element={<ProtectedRoute><SelectRole /></ProtectedRoute>} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
 
             <Route path="/dashboard" element={<ProtectedRoute roles={['freelancer']}><FreelancerDashboard /></ProtectedRoute>} />

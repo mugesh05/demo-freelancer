@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Bell, Plus, Trash2, ShieldCheck, Coins } from 'lucide-react'
+import { Bell, Plus, Trash2, ShieldCheck, Coins, Star } from 'lucide-react'
 import Header from '../components/Header.jsx'
 import Footer from '../components/Footer.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
@@ -15,6 +15,11 @@ export default function ClientDashboard() {
   const { user } = useAuth()
   const [dash, setDash] = useState(null)
   const [projects, setProjects] = useState([])
+  const [pendingFeedbackOrders, setPendingFeedbackOrders] = useState([])
+  const [skippedOrderIds, setSkippedOrderIds] = useState([])
+  const [activeFbOrder, setActiveFbOrder] = useState(null)
+  const [fbForm, setFbForm] = useState({ rating: 5, quality: 5, comm: 5, prof: 5, onTime: 5, comment: '' })
+  const [submittingFb, setSubmittingFb] = useState(false)
   const [showForm, setShowForm] = useState(params.get('post') === '1')
   const [form, setForm] = useState({
     title: '',
@@ -33,6 +38,14 @@ export default function ClientDashboard() {
   const load = useCallback(() => {
     api('/api/dashboard').then(setDash).catch(() => {})
     api('/api/my/projects').then((d) => setProjects(d.items || [])).catch(() => {})
+    api('/api/orders')
+      .then((d) => {
+        const pending = (d.items || []).filter(
+          (o) => o.status === 'completed' && !o.reviewed_by_me
+        )
+        setPendingFeedbackOrders(pending)
+      })
+      .catch(() => {})
   }, [])
 
   useEffect(() => { load() }, [load])
@@ -81,6 +94,34 @@ export default function ClientDashboard() {
     }
   }
 
+  const submitDashboardFeedback = async (e) => {
+    e.preventDefault()
+    if (!activeFbOrder) return
+    setSubmittingFb(true)
+    setMsg({ type: '', text: '' })
+    try {
+      await api(`/api/orders/${activeFbOrder.id}/feedback`, {
+        method: 'POST',
+        body: {
+          rating: fbForm.rating,
+          quality_rating: fbForm.quality,
+          communication_rating: fbForm.comm,
+          professionalism_rating: fbForm.prof,
+          on_time_rating: fbForm.onTime,
+          comment: fbForm.comment,
+        },
+      })
+      setMsg({ type: 'success', text: `Thank you! Feedback submitted for order #${activeFbOrder.order_code}.` })
+      setActiveFbOrder(null)
+      setFbForm({ rating: 5, quality: 5, comm: 5, prof: 5, onTime: 5, comment: '' })
+      load()
+    } catch (err) {
+      setMsg({ type: 'error', text: err.message })
+    } finally {
+      setSubmittingFb(false)
+    }
+  }
+
   const s = dash?.stats || {}
 
   return (
@@ -106,6 +147,101 @@ export default function ClientDashboard() {
         </div>
 
         {msg.text && <div className={`sk-alert ${msg.type}`}>{msg.text}</div>}
+
+        {/* Pending Feedback Requests */}
+        {pendingFeedbackOrders.filter((o) => !skippedOrderIds.includes(o.id)).length > 0 && (
+          <section className="sk-card" style={{ marginBottom: 24, border: '1px solid var(--sk-primary)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+              <Star size={20} color="#f59e0b" />
+              <h2 style={{ margin: 0, fontSize: 18 }}>Feedback Requested for Completed Orders</h2>
+            </div>
+
+            {!activeFbOrder ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {pendingFeedbackOrders
+                  .filter((o) => !skippedOrderIds.includes(o.id))
+                  .map((o) => (
+                    <div key={o.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, padding: 12, background: 'var(--sk-surface-2)', borderRadius: 8 }}>
+                      <div>
+                        <strong style={{ display: 'block', fontSize: 14 }}>#{o.order_code} · {o.title}</strong>
+                        <span style={{ fontSize: 13, color: 'var(--sk-muted)' }}>Freelancer: {o.freelancer_name}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="sk-btn sk-btn-primary sk-btn-sm"
+                          onClick={() => {
+                            setActiveFbOrder(o)
+                            setFbForm({ rating: 5, quality: 5, comm: 5, prof: 5, onTime: 5, comment: '' })
+                          }}
+                        >
+                          <Star size={13} /> Rate &amp; Review
+                        </button>
+                        <button
+                          type="button"
+                          className="sk-btn sk-btn-outline sk-btn-sm"
+                          onClick={() => setSkippedOrderIds((prev) => [...prev, o.id])}
+                        >
+                          Skip for Later
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <form onSubmit={submitDashboardFeedback}>
+                <p style={{ margin: '0 0 14px', fontSize: 14, color: 'var(--sk-muted)' }}>
+                  Reviewing <strong>#{activeFbOrder.order_code}</strong> ({activeFbOrder.freelancer_name})
+                </p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, marginBottom: 14 }}>
+                  {[
+                    ['Overall Rating', 'rating'],
+                    ['Work Quality', 'quality'],
+                    ['Communication', 'comm'],
+                    ['Professionalism', 'prof'],
+                    ['On-Time Delivery', 'onTime'],
+                  ].map(([label, key]) => (
+                    <div key={key} style={{ padding: 10, background: 'var(--sk-surface-2)', borderRadius: 8 }}>
+                      <label style={{ display: 'block', fontSize: 12, color: 'var(--sk-muted)', marginBottom: 4 }}>{label}</label>
+                      <div style={{ display: 'flex', gap: 2 }}>
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => setFbForm((prev) => ({ ...prev, [key]: s }))}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, fontSize: 20, color: s <= fbForm[key] ? '#f59e0b' : 'var(--sk-border)' }}
+                          >
+                            ★
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="sk-field">
+                  <label>Written Feedback *</label>
+                  <textarea
+                    className="sk-textarea"
+                    rows={3}
+                    required
+                    minLength={5}
+                    value={fbForm.comment}
+                    onChange={(e) => setFbForm((prev) => ({ ...prev, comment: e.target.value }))}
+                    placeholder="Share your experience working with this freelancer..."
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button type="submit" className="sk-btn sk-btn-primary sk-btn-sm" disabled={submittingFb}>
+                    {submittingFb ? 'Submitting...' : 'Submit Feedback'}
+                  </button>
+                  <button type="button" className="sk-btn sk-btn-outline sk-btn-sm" onClick={() => setActiveFbOrder(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
 
         {/* Dashboard Stats */}
         <div className="sk-grid-4" style={{ marginBottom: 28 }}>

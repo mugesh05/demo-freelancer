@@ -24,6 +24,38 @@ const upload = multer({
   },
 })
 
+const deliverableUpload = multer({
+  storage,
+  limits: { fileSize: 20 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = [
+      'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+      'application/pdf', 'application/zip', 'application/x-zip-compressed',
+      'text/plain', 'text/csv', 'application/json',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ]
+    if (!allowed.includes(file.mimetype)) {
+      return cb(new Error('Unsupported file type. Allowed: images, PDF, ZIP, TXT, CSV, JSON, DOC/DOCX.'))
+    }
+    cb(null, true)
+  },
+})
+
+function notifyOnce(userId, type, title, body, link) {
+  const existing = db.prepare(`
+    SELECT id FROM notifications
+    WHERE user_id = ? AND type = ? AND title = ? AND body = ?
+      AND created_at >= datetime('now', '-1 minute')
+  `).get(userId, type, title, body)
+  if (!existing) {
+    db.prepare(`
+      INSERT INTO notifications (user_id, type, title, body, link)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(userId, type, title, body, link)
+  }
+}
+
 function computeProfileCompletion(u) {
   let score = 0
   if (u.name) score += 15
@@ -161,6 +193,16 @@ router.post('/profile/avatar', requireAuth, upload.single('avatar'), (req, res) 
 router.post('/uploads/image', requireAuth, upload.single('image'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Please select a valid image file.' })
   res.status(201).json({ url: `/uploads/${req.file.filename}`, filename: req.file.originalname })
+})
+
+router.post('/uploads/deliverable', requireAuth, deliverableUpload.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Please select a valid deliverable file.' })
+  res.status(201).json({
+    url: `/uploads/${req.file.filename}`,
+    filename: req.file.originalname,
+    mimetype: req.file.mimetype,
+    size: req.file.size,
+  })
 })
 
 // Orders
@@ -391,7 +433,7 @@ router.post('/orders/:id/review', requireAuth, requireRole('client'), (req, res)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(order.id, order.project_id, order.gig_id, req.user.id, order.freelancer_id, numRating, comment.trim())
 
-  const stats = db.prepare('SELECT AVG(rating) as avg_r, COUNT(*) as cnt FROM reviews WHERE reviewee_id = ?').get(order.freelancer_id)
+  const stats = db.prepare('SELECT AVG(rating) as avg_r, COUNT(*) as cnt FROM reviews WHERE reviewee_id = ? AND status = \'approved\'').get(order.freelancer_id)
   db.prepare('UPDATE users SET rating = ?, review_count = ? WHERE id = ?').run(Number(stats.avg_r.toFixed(1)), stats.cnt, order.freelancer_id)
 
   db.prepare(`
@@ -400,6 +442,232 @@ router.post('/orders/:id/review', requireAuth, requireRole('client'), (req, res)
   `).run(order.freelancer_id, `${req.user.name} left a ${numRating}-star review on #${order.order_code}.`)
 
   res.status(201).json({ ok: true })
+})
+
+// ─── Work Submission (Freelancer submits completed work) ───────────────────────
+router.post('/orders/:id/submit', requireAuth, requireRole('freelancer'), (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(req.params.id))
+  if (!order) return res.status(404).json({ error: 'Order not found.' })
+  if (order.freelancer_id !== req.user.id) return res.status(403).json({ error: 'Only the assigned freelancer can submit work.' })
+  if (!['in_progress', 'in_revision', 'requirements', 'in_escrow'].includes(order.status) &&
+      order.escrow_status !== 'in_escrow') {
+    return res.status(400).json({ error: 'Order is not in an active state for submission.' })
+  }
+
+  const { message = '', delivery_links = [], attachments = [] } = req.body || {}
+  if (!message.trim() && delivery_links.length === 0 && attachments.length === 0) {
+    return res.status(400).json({ error: 'Please include a message, delivery link, or attachment with your submission.' })
+  }
+
+  const revisionNumber = (order.revision_count || 0) + 1
+
+  db.prepare(`
+    INSERT INTO order_submissions (order_id, freelancer_id, message, delivery_links, attachments, revision_number)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(order.id, req.user.id, message.trim(), JSON.stringify(Array.isArray(delivery_links) ? delivery_links : []),
+     JSON.stringify(Array.isArray(attachments) ? attachments : []), revisionNumber)
+
+  db.prepare(`
+    UPDATE orders SET status = 'delivered', escrow_status = 'work_delivered',
+      deliverables_note = ?, submitted_at = datetime('now')
+    WHERE id = ?
+  `).run(message.trim() || null, order.id)
+
+  // Notify client
+  const existingNotif = db.prepare(`
+    SELECT id FROM notifications WHERE user_id = ? AND type = 'delivery' AND link = '/orders'
+    AND created_at >= datetime('now', '-1 minute')
+  `).get(order.client_id)
+
+  if (!existingNotif) {
+    db.prepare(`
+      INSERT INTO notifications (user_id, type, title, body, link)
+      VALUES (?, 'delivery', 'Work Delivered – Review Required', ?, '/orders')
+    `).run(order.client_id, `${req.user.name} has submitted the completed work for order #${order.order_code}. Please review and approve.`)
+  }
+
+  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id)
+  res.status(201).json({ ok: true, order: updated })
+})
+
+// ─── Get submission history for an order ──────────────────────────────────────
+router.get('/orders/:id/submissions', requireAuth, (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(req.params.id))
+  if (!order) return res.status(404).json({ error: 'Order not found.' })
+  if (order.client_id !== req.user.id && order.freelancer_id !== req.user.id) {
+    return res.status(403).json({ error: 'Access denied.' })
+  }
+  const submissions = db.prepare(`
+    SELECT s.*, u.name as freelancer_name, u.initials as freelancer_initials
+    FROM order_submissions s
+    JOIN users u ON u.id = s.freelancer_id
+    WHERE s.order_id = ?
+    ORDER BY s.revision_number ASC
+  `).all(order.id)
+  const revisions = db.prepare(`
+    SELECT r.*, u.name as client_name
+    FROM revision_requests r
+    JOIN users u ON u.id = r.client_id
+    WHERE r.order_id = ?
+    ORDER BY r.revision_number ASC
+  `).all(order.id)
+  res.json({ submissions, revisions })
+})
+
+// ─── Request Revision (Client requests changes) ────────────────────────────────
+router.post('/orders/:id/revision', requireAuth, requireRole('client'), (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(req.params.id))
+  if (!order) return res.status(404).json({ error: 'Order not found.' })
+  if (order.client_id !== req.user.id) return res.status(403).json({ error: 'Only the client can request revisions.' })
+  if (!['delivered', 'work_delivered'].includes(order.status) && order.escrow_status !== 'work_delivered') {
+    return res.status(400).json({ error: 'Work must be delivered before requesting a revision.' })
+  }
+
+  const { feedback } = req.body || {}
+  if (!feedback || feedback.trim().length < 10) {
+    return res.status(400).json({ error: 'Please provide revision feedback (minimum 10 characters).' })
+  }
+
+  const revNum = (order.revision_count || 0) + 1
+
+  db.prepare(`
+    INSERT INTO revision_requests (order_id, client_id, feedback, revision_number)
+    VALUES (?, ?, ?, ?)
+  `).run(order.id, req.user.id, feedback.trim(), revNum)
+
+  db.prepare(`
+    UPDATE orders SET status = 'in_revision', escrow_status = 'in_escrow',
+      revision_count = ?, deliverables_note = NULL
+    WHERE id = ?
+  `).run(revNum, order.id)
+
+  // Notify freelancer (deduplicated)
+  const existingNotif = db.prepare(`
+    SELECT id FROM notifications WHERE user_id = ? AND type = 'revision'
+    AND created_at >= datetime('now', '-1 minute')
+  `).get(order.freelancer_id)
+
+  if (!existingNotif) {
+    db.prepare(`
+      INSERT INTO notifications (user_id, type, title, body, link)
+      VALUES (?, 'revision', 'Revision Requested', ?, '/orders')
+    `).run(order.freelancer_id, `${req.user.name} requested changes on order #${order.order_code}: "${feedback.trim().slice(0, 80)}${feedback.trim().length > 80 ? '...' : ''}"`)
+  }
+
+  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id)
+  res.json({ ok: true, order: updated, revision_number: revNum })
+})
+
+// ─── Accept Work & Complete Order ─────────────────────────────────────────────
+router.post('/orders/:id/accept', requireAuth, requireRole('client'), (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(req.params.id))
+  if (!order) return res.status(404).json({ error: 'Order not found.' })
+  if (order.client_id !== req.user.id) return res.status(403).json({ error: 'Only the client can accept delivered work.' })
+  if (order.escrow_status !== 'work_delivered' && order.status !== 'delivered') {
+    return res.status(400).json({ error: 'Work must be in delivered state to accept.' })
+  }
+
+  const releaseTxHash = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`
+  const explorerBase = BLOCK_EXPLORERS[order.crypto_network] || BLOCK_EXPLORERS.Polygon
+  const explorerUrl = `${explorerBase}${releaseTxHash}`
+
+  db.prepare(`
+    UPDATE orders SET status = 'completed', escrow_status = 'approved_released',
+      release_tx_hash = ?
+    WHERE id = ?
+  `).run(releaseTxHash, order.id)
+
+  db.prepare(`
+    UPDATE payments SET status = 'verified_paid', tx_hash = ?, explorer_url = ?
+    WHERE order_id = ?
+  `).run(releaseTxHash, explorerUrl, order.id)
+
+  if (order.project_id) {
+    db.prepare("UPDATE projects SET status = 'completed', progress = 100 WHERE id = ?").run(order.project_id)
+  }
+
+  // Notify freelancer (deduplicated)
+  notifyOnce(
+    order.freelancer_id,
+    'order',
+    'Work Accepted & Escrow Released!',
+    `${req.user.name} accepted your work on order #${order.order_code}. Payment of ${order.amount} ${order.currency} has been released from escrow to your wallet!`,
+    '/orders'
+  )
+
+  // Notify client to leave feedback (deduplicated)
+  notifyOnce(
+    order.client_id,
+    'review',
+    'Share Your Feedback',
+    `Order #${order.order_code} is complete! Share your feedback to help other clients find great freelancers.`,
+    '/orders'
+  )
+
+  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id)
+  res.json({ ok: true, order: updated, explorer_url: explorerUrl })
+})
+
+// ─── Enhanced Review with detailed ratings ─────────────────────────────────────
+router.post('/orders/:id/feedback', requireAuth, requireRole('client'), (req, res) => {
+  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(req.params.id))
+  if (!order || order.client_id !== req.user.id) return res.status(404).json({ error: 'Order not found.' })
+  if (order.status !== 'completed') return res.status(400).json({ error: 'You can only leave feedback on completed orders.' })
+
+  // Prevent feedback on cancelled/unpaid orders
+  if (!['approved_released', 'work_delivered'].includes(order.escrow_status)) {
+    return res.status(400).json({ error: 'Feedback is only available for paid, completed orders.' })
+  }
+
+  const exists = db.prepare('SELECT id FROM reviews WHERE order_id = ? AND reviewer_id = ?').get(order.id, req.user.id)
+  if (exists) return res.status(409).json({ error: 'You have already submitted feedback for this order.' })
+
+  const { rating, comment, quality_rating, communication_rating, professionalism_rating, on_time_rating } = req.body || {}
+  const numRating = Number(rating)
+  if (!Number.isInteger(numRating) || numRating < 1 || numRating > 5) {
+    return res.status(400).json({ error: 'Overall rating must be an integer between 1 and 5 stars.' })
+  }
+  if (!comment || typeof comment !== 'string' || comment.trim().length < 5) {
+    return res.status(400).json({ error: 'Please write a feedback comment (minimum 5 characters).' })
+  }
+
+  const clampSub = (val) => {
+    const n = Number(val)
+    return Number.isInteger(n) && n >= 1 && n <= 5 ? n : numRating
+  }
+
+  const subRatings = {
+    quality: clampSub(quality_rating),
+    communication: clampSub(communication_rating),
+    professionalism: clampSub(professionalism_rating),
+    on_time: clampSub(on_time_rating),
+  }
+
+  const enrichedComment = comment.trim()
+
+  db.prepare(`
+    INSERT INTO reviews (order_id, project_id, gig_id, reviewer_id, reviewee_id, rating, comment, status, sub_ratings_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?)
+  `).run(order.id, order.project_id, order.gig_id, req.user.id, order.freelancer_id, numRating, enrichedComment, JSON.stringify(subRatings))
+
+  // Update freelancer aggregate rating (only approved reviews)
+  const stats = db.prepare(`
+    SELECT AVG(rating) as avg_r, COUNT(*) as cnt
+    FROM reviews WHERE reviewee_id = ? AND status = 'approved'
+  `).get(order.freelancer_id)
+  db.prepare('UPDATE users SET rating = ?, review_count = ? WHERE id = ?')
+    .run(Number((stats.avg_r || numRating).toFixed(1)), stats.cnt, order.freelancer_id)
+
+  // Notify freelancer about new feedback (deduplicated)
+  notifyOnce(
+    order.freelancer_id,
+    'review',
+    '⭐ New Feedback Received!',
+    `${req.user.name} rated your work ${numRating}/5 stars on order #${order.order_code}. Check your profile!`,
+    '/my-profile'
+  )
+
+  res.status(201).json({ ok: true, sub_ratings: subRatings })
 })
 
 // Conversations & Messages

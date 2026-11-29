@@ -126,17 +126,51 @@ export default function FreelancerProfile() {
             )}
 
             <section className="sk-card">
-              <h2 style={{ margin: '0 0 16px', fontSize: 20 }}>Client Reviews ({reviews.length})</h2>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                <h2 style={{ margin: 0, fontSize: 20 }}>Client Reviews ({reviews.length})</h2>
+                {reviews.length > 0 && (
+                  <div style={{ textAlign: 'right' }}>
+                    <span style={{ fontSize: 24, fontWeight: 700, color: '#f59e0b' }}>
+                      {Number(f.rating).toFixed(1)} ★
+                    </span>
+                    <span style={{ fontSize: 13, color: 'var(--sk-muted)', display: 'block' }}>
+                      {f.review_count} review{f.review_count !== 1 ? 's' : ''}
+                    </span>
+                  </div>
+                )}
+              </div>
               {reviews.length === 0 ? (
-                <p style={{ color: 'var(--sk-muted)', margin: 0 }}>No reviews yet.</p>
+                <p style={{ color: 'var(--sk-muted)', margin: 0 }}>No reviews yet. Be the first to work with {f.name.split(' ')[0]}!</p>
               ) : (
                 reviews.map((r) => (
-                  <div key={r.id} style={{ padding: '12px 0', borderTop: '1px solid var(--sk-border)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                      <strong>{r.reviewer_name}</strong>
-                      <span style={{ color: '#f59e0b' }}>{'★'.repeat(r.rating)}</span>
+                  <div key={r.id} style={{ padding: '14px 0', borderTop: '1px solid var(--sk-border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        {/* Anonymous avatar — no private info */}
+                        <span style={{
+                          width: 36, height: 36, borderRadius: '50%', background: 'var(--sk-surface-2)',
+                          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                          fontSize: 15, fontWeight: 700, color: 'var(--sk-muted)', flexShrink: 0
+                        }}>
+                          {(r.reviewer_name || 'C')[0].toUpperCase()}
+                        </span>
+                        <div>
+                          <strong style={{ display: 'block', fontSize: 14 }}>{r.reviewer_name}</strong>
+                          <span style={{ fontSize: 12, color: 'var(--sk-muted)' }}>{r.created_at?.slice(0, 10)}</span>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 2 }}>
+                        {[1, 2, 3, 4, 5].map(s => (
+                          <span key={s} style={{ color: s <= r.rating ? '#f59e0b' : 'var(--sk-border)', fontSize: 16 }}>★</span>
+                        ))}
+                      </div>
                     </div>
-                    <p style={{ margin: 0, fontSize: 14, color: 'var(--sk-ink-2)' }}>{r.comment}</p>
+                    <p style={{ margin: 0, fontSize: 14, color: 'var(--sk-ink-2)', lineHeight: 1.6 }}>{r.comment}</p>
+                    {r.order_code && (
+                      <span style={{ fontSize: 11, color: 'var(--sk-muted)', marginTop: 6, display: 'block' }}>
+                        Verified order #{r.order_code}
+                      </span>
+                    )}
                   </div>
                 ))
               )}

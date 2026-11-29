@@ -42,8 +42,9 @@ router.get('/home', (_req, res) => {
   `).all().map((p) => ({ ...p, skills: safeJson(p.skills_json, []) }))
 
   const reviews = db.prepare(`
-    SELECT r.*, u.name as reviewer_name, u.location as reviewer_location
+    SELECT r.*, u.name as reviewer_name
     FROM reviews r JOIN users u ON u.id = r.reviewer_id
+    WHERE r.status = 'approved'
     ORDER BY r.created_at DESC LIMIT 3
   `).all()
 
@@ -139,9 +140,9 @@ router.get('/gigs/:idOrSlug', (req, res) => {
   if (!gig) return res.status(404).json({ error: 'Service not found.' })
 
   const reviews = db.prepare(`
-    SELECT r.*, u.name as reviewer_name, u.initials as reviewer_initials, u.location as reviewer_location
+    SELECT r.*, u.name as reviewer_name, u.initials as reviewer_initials
     FROM reviews r JOIN users u ON u.id = r.reviewer_id
-    WHERE r.gig_id = ? OR r.reviewee_id = ?
+    WHERE (r.gig_id = ? OR r.reviewee_id = ?) AND r.status = 'approved'
     ORDER BY r.created_at DESC LIMIT 10
   `).all(gig.id, gig.seller_id)
 
@@ -287,9 +288,14 @@ router.get('/freelancers/:id', (req, res) => {
 
   const gigs = db.prepare("SELECT * FROM gigs WHERE seller_id = ? AND status = 'active'").all(user.id).map(formatGig)
   const reviews = db.prepare(`
-    SELECT r.*, u.name as reviewer_name, u.initials as reviewer_initials, u.location as reviewer_location
-    FROM reviews r JOIN users u ON u.id = r.reviewer_id
-    WHERE r.reviewee_id = ? ORDER BY r.created_at DESC LIMIT 10
+    SELECT r.id, r.order_id, r.gig_id, r.rating, r.comment, r.status, r.created_at,
+           u.name as reviewer_name, u.initials as reviewer_initials,
+           o.order_code
+    FROM reviews r
+    JOIN users u ON u.id = r.reviewer_id
+    LEFT JOIN orders o ON o.id = r.order_id
+    WHERE r.reviewee_id = ? AND r.status = 'approved'
+    ORDER BY r.created_at DESC LIMIT 20
   `).all(user.id)
 
   res.json({

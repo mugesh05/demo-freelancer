@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CheckCircle, ExternalLink, RefreshCw, Shield, Users, Wallet } from 'lucide-react'
+import { AlertTriangle, CheckCircle, ExternalLink, Flag, History, RefreshCw, Shield, Star, Users, Wallet } from 'lucide-react'
 import Header from '../components/Header.jsx'
 import Footer from '../components/Footer.jsx'
 import { api } from '../lib/api.js'
@@ -13,6 +13,9 @@ export default function AdminDashboard() {
   const [orders, setOrders] = useState([])
   const [users, setUsers] = useState([])
   const [transactions, setTransactions] = useState([])
+  const [reviews, setReviews] = useState([])
+  const [auditLogs, setAuditLogs] = useState({})
+  const [modNotes, setModNotes] = useState({})
   const [activeTab, setActiveTab] = useState('disputes')
   const [loading, setLoading] = useState(true)
   const [resolvingId, setResolvingId] = useState(null)
@@ -27,13 +30,15 @@ export default function AdminDashboard() {
       api('/api/admin/orders').catch(() => ({ items: [] })),
       api('/api/admin/users').catch(() => ({ items: [] })),
       api('/api/admin/transactions').catch(() => ({ items: [] })),
+      api('/api/admin/reviews').catch(() => ({ items: [] })),
     ])
-      .then(([st, disp, ord, usr, tx]) => {
+      .then(([st, disp, ord, usr, tx, rev]) => {
         if (st) setStats(st)
         setDisputes(disp.items || [])
         setOrders(ord.items || [])
         setUsers(usr.items || [])
         setTransactions(tx.items || [])
+        setReviews(rev.items || [])
       })
       .finally(() => setLoading(false))
   }, [])
@@ -66,6 +71,30 @@ export default function AdminDashboard() {
       loadData()
     } catch (err) {
       setMsg({ type: 'error', text: err.message })
+    }
+  }
+
+  const moderateReview = async (reviewId, action) => {
+    setMsg({ type: '', text: '' })
+    try {
+      await api(`/api/admin/reviews/${reviewId}/moderate`, {
+        method: 'PUT',
+        body: { action, note: modNotes[reviewId] || '' },
+      })
+      setMsg({ type: 'success', text: `Review ${action}d and logged to audit trail.` })
+      loadData()
+      loadAudit(reviewId)
+    } catch (err) {
+      setMsg({ type: 'error', text: err.message })
+    }
+  }
+
+  const loadAudit = async (reviewId) => {
+    try {
+      const d = await api(`/api/admin/reviews/${reviewId}/audit`)
+      setAuditLogs((prev) => ({ ...prev, [reviewId]: d.logs || [] }))
+    } catch {
+      // ignore
     }
   }
 
@@ -157,6 +186,13 @@ export default function AdminDashboard() {
             onClick={() => setActiveTab('transactions')}
           >
             Blockchain Ledger ({transactions.length})
+          </button>
+          <button
+            type="button"
+            className={`sk-btn sk-btn-sm ${activeTab === 'reviews' ? 'sk-btn-primary' : 'sk-btn-outline'}`}
+            onClick={() => setActiveTab('reviews')}
+          >
+            Review Moderation ({reviews.length})
           </button>
         </div>
 
@@ -374,6 +410,98 @@ export default function AdminDashboard() {
                 </tbody>
               </table>
             </div>
+          </section>
+        )}
+
+        {/* Tab 5: Review Moderation */}
+        {activeTab === 'reviews' && (
+          <section className="sk-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 20 }}>Review Moderation &amp; Audit Trail</h2>
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--sk-muted)' }}>
+                  Approve, flag, or reject abusive/fake reviews. Ratings and comments cannot be altered; all actions are permanently logged.
+                </p>
+              </div>
+            </div>
+
+            {reviews.length === 0 ? (
+              <p style={{ color: 'var(--sk-muted)', margin: 0 }}>No reviews submitted yet.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {reviews.map((r) => {
+                  const status = r.status || 'approved'
+                  const logs = auditLogs[r.id]
+                  return (
+                    <div key={r.id} style={{ border: '1px solid var(--sk-border)', borderRadius: 10, padding: 16, background: 'var(--sk-bg)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10, marginBottom: 8 }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 15 }}>{r.reviewer_name}</strong>
+                            <span style={{ color: 'var(--sk-muted)', fontSize: 13 }}>→</span>
+                            <strong style={{ fontSize: 15 }}>{r.reviewee_name}</strong>
+                            {r.order_code && <span className="sk-badge gray">#{r.order_code}</span>}
+                            <span className={`sk-badge ${status === 'approved' ? 'green' : status === 'flagged' ? 'amber' : 'red'}`}>
+                              {status}
+                            </span>
+                          </div>
+                          <div style={{ color: '#f59e0b', fontSize: 15, marginTop: 4 }}>
+                            {'★'.repeat(r.rating)}{'☆'.repeat(Math.max(0, 5 - r.rating))} ({r.rating}/5)
+                          </div>
+                        </div>
+                        <span style={{ fontSize: 12, color: 'var(--sk-muted)' }}>{r.created_at}</span>
+                      </div>
+
+                      <p style={{ margin: '8px 0 12px', fontSize: 14, lineHeight: 1.5 }}>{r.comment}</p>
+
+                      {r.moderation_note && (
+                        <div style={{ fontSize: 12, color: 'var(--sk-muted)', marginBottom: 10 }}>
+                          <strong>Last moderation note:</strong> {r.moderation_note}
+                        </div>
+                      )}
+
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <input
+                          className="sk-input"
+                          style={{ flex: '1 1 200px', padding: '6px 10px', fontSize: 13 }}
+                          placeholder="Moderation note (optional)..."
+                          value={modNotes[r.id] || ''}
+                          onChange={(e) => setModNotes((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                        />
+                        <button type="button" className="sk-btn sk-btn-sm sk-btn-primary" onClick={() => moderateReview(r.id, 'approve')}>
+                          <CheckCircle size={13} /> Approve
+                        </button>
+                        <button type="button" className="sk-btn sk-btn-sm sk-btn-outline" onClick={() => moderateReview(r.id, 'flag')}>
+                          <Flag size={13} /> Flag
+                        </button>
+                        <button type="button" className="sk-btn sk-btn-sm sk-btn-danger" onClick={() => moderateReview(r.id, 'reject')}>
+                          Reject
+                        </button>
+                        <button type="button" className="sk-btn sk-btn-sm sk-btn-outline" onClick={() => loadAudit(r.id)}>
+                          <History size={13} /> Audit Log
+                        </button>
+                      </div>
+
+                      {logs && (
+                        <div style={{ marginTop: 12, padding: 10, background: 'var(--sk-surface-2)', borderRadius: 8, fontSize: 12 }}>
+                          <strong style={{ display: 'block', marginBottom: 6 }}>Audit Trail ({logs.length})</strong>
+                          {logs.length === 0 ? (
+                            <span style={{ color: 'var(--sk-muted)' }}>No moderation actions recorded yet.</span>
+                          ) : (
+                            logs.map((l) => (
+                              <div key={l.id} style={{ padding: '4px 0', borderTop: '1px solid var(--sk-border)' }}>
+                                <strong>{l.action.toUpperCase()}</strong> by {l.admin_name} · {l.created_at}
+                                {l.note && ` — "${l.note}"`}
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </section>
         )}
       </main>

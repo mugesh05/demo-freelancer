@@ -144,4 +144,74 @@ router.get('/transactions', (_req, res) => {
   res.json({ items })
 })
 
+// ─── Admin: Review Moderation ──────────────────────────────────────────────────
+router.get('/reviews', (_req, res) => {
+  const items = db.prepare(`
+    SELECT r.*,
+           reviewer.name as reviewer_name,
+           reviewee.name as reviewee_name,
+           o.order_code,
+           o.title as order_title
+    FROM reviews r
+    JOIN users reviewer ON reviewer.id = r.reviewer_id
+    JOIN users reviewee ON reviewee.id = r.reviewee_id
+    LEFT JOIN orders o ON o.id = r.order_id
+    ORDER BY r.created_at DESC
+  `).all()
+  res.json({ items })
+})
+
+router.put('/reviews/:id/moderate', (req, res) => {
+  const { action, note = '' } = req.body || {}
+  if (!['approve', 'reject', 'flag'].includes(action)) {
+    return res.status(400).json({ error: 'Valid action is required: approve, reject, or flag.' })
+  }
+
+  const review = db.prepare('SELECT * FROM reviews WHERE id = ?').get(Number(req.params.id))
+  if (!review) return res.status(404).json({ error: 'Review not found.' })
+
+  const statusMap = { approve: 'approved', reject: 'rejected', flag: 'flagged' }
+  const newStatus = statusMap[action]
+
+  db.prepare('UPDATE reviews SET status = ?, moderation_note = ? WHERE id = ?')
+    .run(newStatus, note.trim(), review.id)
+
+  // Log the moderation action
+  db.prepare(`
+    INSERT INTO review_audit_log (review_id, admin_id, action, note)
+    VALUES (?, ?, ?, ?)
+  `).run(review.id, req.user.id, action, note.trim())
+
+  // Recompute freelancer rating using only approved reviews
+  if (action === 'approve' || action === 'reject') {
+    const stats = db.prepare(`
+      SELECT AVG(rating) as avg_r, COUNT(*) as cnt
+      FROM reviews WHERE reviewee_id = ? AND status = 'approved'
+    `).get(review.reviewee_id)
+    db.prepare('UPDATE users SET rating = ?, review_count = ? WHERE id = ?')
+      .run(Number((stats.avg_r || 0).toFixed(1)), stats.cnt || 0, review.reviewee_id)
+  }
+
+  // Notify reviewer if rejected
+  if (action === 'reject') {
+    db.prepare(`
+      INSERT INTO notifications (user_id, type, title, body, link)
+      VALUES (?, 'system', 'Review Removed', ?, '/orders')
+    `).run(review.reviewer_id, 'Your review was removed by platform moderation for violating community guidelines.')
+  }
+
+  res.json({ ok: true, status: newStatus })
+})
+
+router.get('/reviews/:id/audit', (req, res) => {
+  const logs = db.prepare(`
+    SELECT a.*, u.name as admin_name
+    FROM review_audit_log a
+    JOIN users u ON u.id = a.admin_id
+    WHERE a.review_id = ?
+    ORDER BY a.created_at ASC
+  `).all(Number(req.params.id))
+  res.json({ logs })
+})
+
 export default router

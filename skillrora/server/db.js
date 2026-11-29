@@ -237,6 +237,35 @@ export function initDatabase() {
       created_at TEXT DEFAULT (datetime('now')),
       UNIQUE(user_id, gig_id)
     );
+
+    CREATE TABLE IF NOT EXISTS order_submissions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      freelancer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      message TEXT NOT NULL DEFAULT '',
+      delivery_links TEXT NOT NULL DEFAULT '[]',
+      attachments TEXT NOT NULL DEFAULT '[]',
+      revision_number INTEGER NOT NULL DEFAULT 1,
+      submitted_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS revision_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      client_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      feedback TEXT NOT NULL,
+      revision_number INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS review_audit_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      review_id INTEGER NOT NULL REFERENCES reviews(id) ON DELETE CASCADE,
+      admin_id INTEGER NOT NULL REFERENCES users(id),
+      action TEXT NOT NULL,
+      note TEXT DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
   `)
 
   // Run dynamic column additions for existing installations
@@ -264,6 +293,11 @@ export function initDatabase() {
     "ALTER TABLE payments ADD COLUMN tx_hash TEXT DEFAULT '';",
     "ALTER TABLE payments ADD COLUMN block_number INTEGER DEFAULT 0;",
     "ALTER TABLE payments ADD COLUMN explorer_url TEXT DEFAULT '';",
+    "ALTER TABLE reviews ADD COLUMN status TEXT DEFAULT 'approved';",
+    "ALTER TABLE reviews ADD COLUMN moderation_note TEXT DEFAULT '';",
+    "ALTER TABLE reviews ADD COLUMN sub_ratings_json TEXT DEFAULT '{}';",
+    "ALTER TABLE orders ADD COLUMN revision_count INTEGER DEFAULT 0;",
+    "ALTER TABLE orders ADD COLUMN submitted_at TEXT DEFAULT NULL;",
   ]
 
   for (const mig of safeMigrations) {

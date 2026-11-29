@@ -163,4 +163,5 @@ router.get('/verify-email', (req, res) => {
   res.json({ message: 'Email successfully verified' })
 })
 
+export default router
 

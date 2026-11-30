@@ -4,8 +4,6 @@ import path from 'node:path'
 import { db, uploadsDir, BLOCK_EXPLORERS } from '../db.js'
 import { requireAuth, requireRole, safeJson, sanitizeUser } from '../middleware/auth.js';
 import { verifyEscrowTransaction } from '../services/blockchainVerifier.js';
-import { ethers } from 'ethers';;
-import { verifyEscrowTransaction } from '../services/blockchainVerifier.js';
 import { ethers } from 'ethers';
 
 const router = Router()
@@ -368,52 +366,8 @@ router.post('/orders/:id/escrow/deposit', requireAuth, requireRole('client'), as
     return res.status(400).json({ error: e.message });
   }
 });
-  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(req.params.id))
-  if (!order) return res.status(404).json({ error: 'Order not found.' })
-  if (order.client_id !== req.user.id) return res.status(403).json({ error: 'Unauthorized.' })
-  if (order.escrow_status !== 'pending_deposit') {
-    return res.status(400).json({ error: `Escrow already processed (Current state: ${order.escrow_status}).` })
-  }
+  
 
-  const { tx_hash, client_wallet, network } = req.body || {}
-  if (!tx_hash || typeof tx_hash !== 'string' || tx_hash.trim().length < 8) {
-    return res.status(400).json({ error: 'A valid blockchain transaction hash is required for escrow deposit verification.' })
-  }
-
-  const cleanTx = tx_hash.trim()
-  const chosenNetwork = network || order.crypto_network || 'Polygon'
-  const explorerBase = BLOCK_EXPLORERS[chosenNetwork] || BLOCK_EXPLORERS.Polygon
-  const explorerUrl = `${explorerBase}${cleanTx}`
-  const blockNum = Math.floor(12800000 + Math.random() * 95000)
-
-  db.prepare(`
-    UPDATE orders SET
-      status = 'in_progress',
-      escrow_status = 'in_escrow',
-      escrow_tx_hash = ?,
-      client_wallet = ?,
-      crypto_network = ?
-    WHERE id = ?
-  `).run(cleanTx, client_wallet || req.user.wallet_address || '', chosenNetwork, order.id)
-
-  db.prepare(`
-    UPDATE payments SET
-      status = 'in_escrow',
-      tx_hash = ?,
-      block_number = ?,
-      explorer_url = ?,
-      crypto_network = ?
-    WHERE order_id = ?
-  `).run(cleanTx, blockNum, explorerUrl, chosenNetwork, order.id)
-
-  db.prepare(`
-    INSERT INTO notifications (user_id, type, title, body, link)
-    VALUES (?, 'escrow', 'Escrow Deposit Confirmed', ?, '/orders')
-  `).run(order.freelancer_id, `Client deposited ${order.amount} ${order.currency} into escrow for #${order.order_code}. You may begin work.`)
-
-  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id)
-  res.json({ ok: true, order: updated, explorer_url: explorerUrl })
-})
 
 // Escrow Release Handler – now calls on‑chain release
 router.post('/orders/:id/escrow/release', requireAuth, requireRole('client'), async (req, res) => {
@@ -492,46 +446,7 @@ router.post('/orders/:id/escrow/release', requireAuth, requireRole('client'), as
     return res.status(400).json({ error: e.message });
   }
 });
-  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(Number(req.params.id))
-  if (!order) return res.status(404).json({ error: 'Order not found.' })
-  if (order.client_id !== req.user.id) return res.status(403).json({ error: 'Unauthorized.' })
-  if (!['in_escrow', 'work_delivered'].includes(order.escrow_status)) {
-    return res.status(400).json({ error: 'Order is not in an escrow state that can be released.' })
-  }
 
-  const { release_tx } = req.body || {}
-  const releaseTxHash = release_tx?.trim() || `0x${Array.from({length: 64}, () => Math.floor(Math.random() * 16).toString(16)).join('')}`
-  const explorerBase = BLOCK_EXPLORERS[order.crypto_network] || BLOCK_EXPLORERS.Polygon
-  const explorerUrl = `${explorerBase}${releaseTxHash}`
-
-  db.prepare(`
-    UPDATE orders SET
-      status = 'completed',
-      escrow_status = 'approved_released',
-      release_tx_hash = ?
-    WHERE id = ?
-  `).run(releaseTxHash, order.id)
-
-  db.prepare(`
-    UPDATE payments SET
-      status = 'verified_paid',
-      tx_hash = ?,
-      explorer_url = ?
-    WHERE order_id = ?
-  `).run(releaseTxHash, explorerUrl, order.id)
-
-  if (order.project_id) {
-    db.prepare("UPDATE projects SET status = 'completed', progress = 100 WHERE id = ?").run(order.project_id)
-  }
-
-  db.prepare(`
-    INSERT INTO notifications (user_id, type, title, body, link)
-    VALUES (?, 'escrow', 'Escrow Released to Your Wallet', ?, '/orders')
-  `).run(order.freelancer_id, `Payment of ${order.amount} ${order.currency} was approved and released to your wallet for order #${order.order_code}.`)
-
-  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id)
-  res.json({ ok: true, order: updated, explorer_url: explorerUrl })
-})
 
 // Raise Dispute / Request Refund
 router.post('/orders/:id/dispute', requireAuth, (req, res) => {

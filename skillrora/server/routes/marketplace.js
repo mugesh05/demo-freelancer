@@ -36,7 +36,7 @@ router.get('/recommendations/seller', requireAuth, requireRole('freelancer'), as
     res.status(500).json({ error: 'Failed to fetch seller recommendations' })
   }
 })
- // existing route
+ router.get('/', (req, res) => {
   const categories = db.prepare(`
     SELECT category, COUNT(*) as count
     FROM gigs WHERE status = 'active'

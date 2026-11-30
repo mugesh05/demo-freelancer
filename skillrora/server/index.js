@@ -1,3 +1,4 @@
+import 'dotenv/config';
 // Existing imports
 import express from 'express';
 import helmet from 'helmet';

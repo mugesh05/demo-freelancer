@@ -85,7 +85,7 @@ export async function verifyEscrowTransaction({ txHash, network, tokenAddress, r
     network,
     confirmations: receipt.confirmations,
     blockNumber: receipt.blockNumber,
-    explorerUrl: `${process.env.BLOCK_EXPLORER_${network.toUpperCase()} || ''}${txHash}`,
+    explorerUrl: `${getExplorerBase(network)}${txHash}`,
     verifiedAt: new Date().toISOString(),
   };
 }

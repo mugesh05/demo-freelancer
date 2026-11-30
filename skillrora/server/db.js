@@ -27,14 +27,20 @@ export const BLOCK_EXPLORERS = {
 
 export function initDatabase() {
   // Existing table creation ...
-  db.exec(`
-    -- Add escrow verification columns if they don't exist
-    BEGIN TRANSACTION;
-    ALTER TABLE orders ADD COLUMN escrow_confirmations INTEGER DEFAULT 0;
-    ALTER TABLE orders ADD COLUMN escrow_verified_at TEXT;
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_escrow_tx_hash ON orders (escrow_tx_hash);
-    COMMIT;
-  `);
+  // Add escrow verification columns if they don't exist (idempotent)
+  try {
+    // Add escrow_verified_at column if missing
+    const cols = db.prepare("PRAGMA table_info(orders)").all();
+    const hasVerified = cols.some(c => c.name === 'escrow_verified_at');
+    if (!hasVerified) {
+      db.exec('ALTER TABLE orders ADD COLUMN escrow_verified_at TEXT');
+    }
+    // Ensure index exists
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_escrow_tx_hash ON orders (escrow_tx_hash)');
+  } catch (e) {
+    console.error('Init escrow columns error:', e);
+  }
+
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (

@@ -13,7 +13,11 @@ import marketplaceRoutes from './routes/marketplace.js'
 import projectRoutes from './routes/projects.js'
 import workspaceRoutes from './routes/workspace.js'
 import adminRoutes from './routes/admin.js'
-import paymentsRoutes from './routes/payments.js'
+import { attachSocketIO } from './socketHandler.js';
+import ticketsRoutes from './routes/tickets.js';;
+import gigExtrasRoutes from './routes/gig_extras.js';
+import milestonesRoutes from './routes/milestones.js';
+import favoritesRoutes from './routes/favorites.js';
 
 // Existing code continues...
 
@@ -51,7 +55,8 @@ app.use('/api/auth', authLimiter, authRoutes)
 app.use('/api', marketplaceRoutes)
 app.use('/api', paymentsRoutes)
 app.use('/api', projectRoutes)
-app.use('/api', workspaceRoutes)
+app.use('/api', workspaceRoutes);
+app.use('/api/offers', offersRoutes);
 app.use('/api/admin', adminRoutes)
 
 app.get('/api/health', (_req, res) => {

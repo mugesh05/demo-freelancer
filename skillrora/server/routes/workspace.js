@@ -4,6 +4,8 @@ import path from 'node:path'
 import { db, uploadsDir, BLOCK_EXPLORERS } from '../db.js'
 import { requireAuth, requireRole, safeJson, sanitizeUser } from '../middleware/auth.js';
 import { verifyEscrowTransaction } from '../services/blockchainVerifier.js';
+import { ethers } from 'ethers';;
+import { verifyEscrowTransaction } from '../services/blockchainVerifier.js';
 import { ethers } from 'ethers';
 
 const router = Router()
@@ -271,63 +273,89 @@ router.post('/orders/:id/escrow/deposit', requireAuth, requireRole('client'), as
     return res.status(400).json({ error: `Escrow already processed (Current state: ${order.escrow_status}).` });
   }
 
-  const { tx_hash, client_wallet, network, token_address, amount } = req.body || {};
+  const { tx_hash, client_wallet } = req.body || {};
   if (!tx_hash || typeof tx_hash !== 'string' || tx_hash.trim().length < 8) {
     return res.status(400).json({ error: 'A valid blockchain transaction hash is required for escrow deposit verification.' });
   }
-  if (!token_address || !amount) {
-    return res.status(400).json({ error: 'token_address and amount are required.' });
-  }
+
+  // Derive trusted parameters from the order
+  const expectedNetwork = order.crypto_network;
+  const expectedCurrency = order.currency; // e.g., 'USDT' or 'ETH'
+  const tokenAddressMap = {
+    Polygon: {
+      USDT: process.env.POLYGON_USDT,
+      USDC: process.env.POLYGON_USDC,
+      ETH: null,
+    },
+    Ethereum: {
+      USDT: process.env.ETHEREUM_USDT,
+      USDC: process.env.ETHEREUM_USDC,
+      ETH: null,
+    },
+    Arbitrum: {
+      USDT: process.env.ARBITRUM_USDT,
+      USDC: process.env.ARBITRUM_USDC,
+      ETH: null,
+    },
+  };
+  const expectedTokenAddress = tokenAddressMap[expectedNetwork][expectedCurrency] || null;
+  const expectedAmount = ethers.parseUnits(order.amount.toString(), expectedCurrency === 'ETH' ? 18 : 6); // assuming 6 decimals for USDT/USDC
 
   try {
     const verification = await verifyEscrowTransaction({
       txHash: tx_hash.trim(),
-      network: network || order.crypto_network,
-      tokenAddress: token_address,
+      network: expectedNetwork,
+      tokenAddress: expectedTokenAddress,
       recipient: process.env.ESCROW_ADDRESS,
-      amount: Number(amount),
+      amount: expectedAmount,
     });
 
-    // Update order atomically with verified data
-    const now = new Date().toISOString();
-    db.prepare(`
-      UPDATE orders SET
-        status = 'in_progress',
-        escrow_status = 'in_escrow',
-        escrow_tx_hash = ?,
-        escrow_confirmations = ?,
-        escrow_verified_at = ?,
-        client_wallet = ?,
-        crypto_network = ?,
-        client_wallet = ?
-      WHERE id = ?
-    `).run(
-      verification.txHash,
-      verification.confirmations,
-      now,
-      client_wallet || req.user.wallet_address || '',
-      verification.network,
-      client_wallet || req.user.wallet_address || '',
-      order.id
-    );
+    // Ensure the sender matches the client wallet (if provided)
+    if (client_wallet && verification.from && verification.from.toLowerCase() !== client_wallet.trim().toLowerCase()) {
+      throw new Error('Transaction sender does not match provided wallet address');
+    }
 
-    db.prepare(`
-      UPDATE payments SET
-        status = 'in_escrow',
-        tx_hash = ?,
-        block_number = ?,
-        explorer_url = ?,
-        crypto_network = ?,
-        escrow_verified_at = ?
-      WHERE order_id = ?
-    `).run(
-      verification.txHash,
-      verification.blockNumber,
-      verification.explorerUrl,
-      verification.network,
-      now,
-      order.id
-    );
+    // Perform atomic DB update within a transaction
+    const now = new Date().toISOString();
+    const txn = db.transaction(() => {
+      db.prepare(`
+        UPDATE orders SET
+          status = 'in_progress',
+          escrow_status = 'in_escrow',
+          escrow_tx_hash = ?,
+          escrow_confirmations = ?,
+          escrow_verified_at = ?,
+          client_wallet = ?,
+          crypto_network = ?
+        WHERE id = ?
+      `).run(
+        verification.txHash,
+        verification.confirmations,
+        now,
+        client_wallet?.trim() || req.user.wallet_address || '',
+        expectedNetwork,
+        order.id
+      );
+
+      db.prepare(`
+        UPDATE payments SET
+          status = 'in_escrow',
+          tx_hash = ?,
+          block_number = ?,
+          explorer_url = ?,
+          crypto_network = ?,
+          escrow_verified_at = ?
+        WHERE order_id = ?
+      `).run(
+        verification.txHash,
+        verification.blockNumber,
+        verification.explorerUrl,
+        expectedNetwork,
+        now,
+        order.id
+      );
+    });
+    txn();
 
     // Notification to freelancer
     db.prepare(`INSERT INTO notifications (user_id, type, title, body, link) VALUES (?, 'escrow', 'Escrow Deposit Confirmed', ?, '/orders')`)

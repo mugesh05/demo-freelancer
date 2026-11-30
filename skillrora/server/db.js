@@ -271,6 +271,10 @@ export function initDatabase() {
 
   // Run dynamic column additions for existing installations
   const safeMigrations = [
+  // Recommendation tables – added via initDatabase
+  // They will be created if not present each start-up
+  // (separate exec to avoid interfering with existing exec string)
+
     "ALTER TABLE users ADD COLUMN wallet_address TEXT DEFAULT '';",
     "ALTER TABLE users ADD COLUMN wallet_network TEXT DEFAULT 'Polygon';",
     "ALTER TABLE users ADD COLUMN secondary_role TEXT DEFAULT '';",
@@ -304,6 +308,25 @@ export function initDatabase() {
 
   for (const mig of safeMigrations) {
     try { db.exec(mig) } catch { /* Column already exists */ }
+    // Recommendation tables – ensure they exist on startup
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS saved_recommendations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type TEXT NOT NULL CHECK(type IN ('freelancer','gig','project')),
+        target_id INTEGER NOT NULL,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_saved_user_type ON saved_recommendations(user_id, type);
+      CREATE TABLE IF NOT EXISTS dismissed_recommendations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type TEXT NOT NULL CHECK(type IN ('freelancer','gig','project')),
+        target_id INTEGER NOT NULL,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_dismissed_user_type ON dismissed_recommendations(user_id, type);
+    `);
   }
 
   const countRow = db.prepare('SELECT COUNT(*) as cnt FROM users').get()

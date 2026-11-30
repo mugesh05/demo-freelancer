@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { db } from '../db.js'
+import * as recommendationService from '../../src/services/recommendationService.js'
 import { optionalAuth, requireAuth, requireRole, safeJson } from '../middleware/auth.js'
 
 const router = Router()
@@ -13,7 +14,29 @@ function formatGig(row) {
   }
 }
 
-router.get('/home', (_req, res) => {
+// Recommendation endpoints
+router.get('/recommendations/buyer', requireAuth, requireRole('client'), async (req, res) => {
+  try {
+    const { page = 1, limit = 10 } = req.query
+    const data = await recommendationService.getBuyerRecommendations(req.user.id, { page: Number(page), limit: Number(limit) })
+    res.json(data)
+  } catch (e) {
+    console.error(e)
+    res.status(500).json({ error: 'Failed to fetch buyer recommendations' })
+  }
+})
+
+router.get('/recommendations/seller', requireAuth, requireRole('freelancer'), async (req, res) => {
+  try {
+    const { page = 1, limit = 10 } = req.query
+    const data = await recommendationService.getSellerRecommendations(req.user.id, { page: Number(page), limit: Number(limit) })
+    res.json(data)
+  } catch (e) {
+    console.error(e)
+    res.status(500).json({ error: 'Failed to fetch seller recommendations' })
+  }
+})
+ // existing route
   const categories = db.prepare(`
     SELECT category, COUNT(*) as count
     FROM gigs WHERE status = 'active'

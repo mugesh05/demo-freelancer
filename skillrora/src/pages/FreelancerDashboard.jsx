@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Upload, ShieldCheck, Coins, Wallet } from 'lucide-react'
-import Header from '../components/Header.jsx'
+import ModeHeader from '../components/ModeHeader.jsx'
 import Footer from '../components/Footer.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useWallet } from '../context/WalletContext.jsx'
@@ -78,7 +78,7 @@ export default function FreelancerDashboard() {
 
   return (
     <div className="page">
-      <Header active="dashboard" />
+      <ModeHeader active="dashboard" />
       <main className="sk-container">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14, marginBottom: 24 }}>
           <div>

@@ -26,6 +26,16 @@ export const BLOCK_EXPLORERS = {
 }
 
 export function initDatabase() {
+  // Existing table creation ...
+  db.exec(`
+    -- Add escrow verification columns if they don't exist
+    BEGIN TRANSACTION;
+    ALTER TABLE orders ADD COLUMN escrow_confirmations INTEGER DEFAULT 0;
+    ALTER TABLE orders ADD COLUMN escrow_verified_at TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_escrow_tx_hash ON orders (escrow_tx_hash);
+    COMMIT;
+  `);
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

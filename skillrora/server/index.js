@@ -1,7 +1,7 @@
 // Existing imports
 import express from 'express'
 import helmet from 'helmet'
-import rateLimit from 'express-rate-limit'
+import { authLimiter } from './middleware/rateLimiter.js'
 import cors from 'cors'
 import csurf from 'csurf'
 import path from 'node:path'
@@ -13,6 +13,7 @@ import marketplaceRoutes from './routes/marketplace.js'
 import projectRoutes from './routes/projects.js'
 import workspaceRoutes from './routes/workspace.js'
 import adminRoutes from './routes/admin.js'
+import paymentsRoutes from './routes/payments.js'
 
 // Existing code continues...
 
@@ -39,8 +40,16 @@ const authLimiter = rateLimit({
 })
 
 app.use('/uploads', express.static(uploadsDir))
+// Enable CORS for frontend origin
+app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:5173', credentials: true }))
+
+// Apply CSRF protection to state‑changing routes (except API endpoints that already handle their own tokens)
+app.use(csurf({ cookie: true }))
+
+// Rate limiting for auth routes (already defined as authLimiter)
 app.use('/api/auth', authLimiter, authRoutes)
 app.use('/api', marketplaceRoutes)
+app.use('/api', paymentsRoutes)
 app.use('/api', projectRoutes)
 app.use('/api', workspaceRoutes)
 app.use('/api/admin', adminRoutes)

@@ -6,6 +6,7 @@ dist
 *.db-wal
 *.db.bak
 *.bak
+*.bak-*
 skillrora/server/uploads/*
 !skillrora/server/uploads/.gitkeep
 .env

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Search, ShieldCheck } from 'lucide-react'
 import Header from '../components/Header.jsx'
 import Footer from '../components/Footer.jsx'
+import SEO from '../components/SEO.jsx'
 import { api } from '../lib/api.js'
 
 export default function Talent() {
@@ -35,6 +36,10 @@ export default function Talent() {
 
   return (
     <div className="page">
+      <SEO
+        title="Find Vetted Crypto & Web3 Freelancers | Skillrora"
+        description="Connect with top-rated developers, designers, and AI specialists ready for crypto escrow contracts."
+      />
       <Header active="talent" />
       <main className="sk-container">
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>

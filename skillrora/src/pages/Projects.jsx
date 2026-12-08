@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Plus, Search, ShieldCheck, Filter } from 'lucide-react'
 import Header from '../components/Header.jsx'
 import Footer from '../components/Footer.jsx'
+import SEO from '../components/SEO.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLanguage } from '../context/LanguageContext.jsx'
 import { CATEGORIES } from '../data/categories.js'
@@ -47,6 +48,10 @@ export default function Projects() {
 
   return (
     <div className="page">
+      <SEO
+        title="Browse Crypto Jobs & Client Briefs | Skillrora"
+        description="Discover funded client job briefs across Web3, AI, design, and engineering with milestone escrow protection."
+      />
       <Header active="projects" />
       <main className="sk-container">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'end', gap: 16, flexWrap: 'wrap', marginBottom: 24 }}>
@@ -76,7 +81,7 @@ export default function Projects() {
             </div>
             <select className="sk-select" style={{ width: 'auto', minWidth: 180 }} value={cat} onChange={(e) => { setCat(e.target.value); setPage(1) }}>
               <option value="All categories">All 15 Categories</option>
-              {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+              {CATEGORIES.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
             </select>
             <button type="submit" className="sk-btn sk-btn-primary">Search</button>
           </form>

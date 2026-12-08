@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Header from '../components/Header.jsx'
 import Footer from '../components/Footer.jsx'
+import SEO from '../components/SEO.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 
 export default function Login() {
@@ -43,6 +44,7 @@ export default function Login() {
 
   return (
     <div className="page">
+      <SEO title="Log in | Skillrora" noIndex />
       <Header />
       <main className="sk-container" style={{ maxWidth: 960, paddingTop: 40 }}>
         <div className="sk-grid-2" style={{ alignItems: 'center', gap: 40 }}>

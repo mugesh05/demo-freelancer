@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Coins, Heart, Search } from 'lucide-react'
 import Header from '../components/Header.jsx'
 import Footer from '../components/Footer.jsx'
+import SEO from '../components/SEO.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLanguage } from '../context/LanguageContext.jsx'
 import { api } from '../lib/api.js'
@@ -78,6 +79,10 @@ export default function Explore() {
 
   return (
     <div className="page">
+      <SEO
+        title="Explore Crypto Freelance Services | Skillrora"
+        description="Browse fixed-price Web3, design, development, and AI services settled with on-chain escrow on Skillrora."
+      />
       <Header active="explore" />
       <main className="sk-container">
         <div style={{ marginBottom: 24 }}>

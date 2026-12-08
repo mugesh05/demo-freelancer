@@ -75,8 +75,8 @@ router.post('/register', (req, res) => {
     '/select-role'
   )
 
-  // Send verification email (placeholder - uses nodemailer)
-  const verificationUrl = `http://localhost:5000/api/auth/verify-email?token=${verificationToken}`
+  const baseUrl = process.env.APP_URL || process.env.CORS_ORIGIN || 'http://localhost:5000'
+  const verificationUrl = `${baseUrl.replace(/\/$/, '')}/api/auth/verify-email?token=${verificationToken}`
   transporter.sendMail({
     from: process.env.EMAIL_FROM || 'no-reply@skillrora.com',
     to: email.trim(),
@@ -101,6 +101,10 @@ router.post('/login', (req, res) => {
 
   const token = signToken(user)
   res.json({ token, user: sanitizeUser(user) })
+})
+
+router.post('/logout', (_req, res) => {
+  res.json({ ok: true })
 })
 
 router.get('/me', requireAuth, (req, res) => {

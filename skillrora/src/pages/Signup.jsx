@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import Header from '../components/Header.jsx'
 import Footer from '../components/Footer.jsx'
+import SEO from '../components/SEO.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 
 export default function Signup() {
@@ -35,6 +36,7 @@ export default function Signup() {
 
   return (
     <div className="page">
+      <SEO title="Sign up | Skillrora" noIndex />
       <Header />
       <main className="sk-container" style={{ maxWidth: 540, paddingTop: 36 }}>
         <form className="sk-card" onSubmit={handleSubmit}>

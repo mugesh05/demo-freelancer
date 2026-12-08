@@ -407,13 +407,11 @@ router.post('/orders/:id/escrow/release', requireAuth, requireRole('client'), as
         status = 'completed',
         escrow_status = 'approved_released',
         release_tx_hash = ?,
-        escrow_verified_at = ?,
         escrow_confirmations = ?,
         escrow_verified_at = ?
       WHERE id = ?
     `).run(
       receipt.transactionHash,
-      now,
       receipt.confirmations,
       now,
       order.id

@@ -26,22 +26,6 @@ export const BLOCK_EXPLORERS = {
 }
 
 export function initDatabase() {
-  // Existing table creation ...
-  // Add escrow verification columns if they don't exist (idempotent)
-  try {
-    // Add escrow_verified_at column if missing
-    const cols = db.prepare("PRAGMA table_info(orders)").all();
-    const hasVerified = cols.some(c => c.name === 'escrow_verified_at');
-    if (!hasVerified) {
-      db.exec('ALTER TABLE orders ADD COLUMN escrow_verified_at TEXT');
-    }
-    // Ensure index exists
-    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_escrow_tx_hash ON orders (escrow_tx_hash)');
-  } catch (e) {
-    console.error('Init escrow columns error:', e);
-  }
-
-
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -161,6 +145,8 @@ export function initDatabase() {
       due_date TEXT NOT NULL,
       deliverables_note TEXT DEFAULT '',
       cover_image TEXT DEFAULT '',
+      escrow_confirmations INTEGER DEFAULT 0,
+      escrow_verified_at TEXT,
       created_at TEXT DEFAULT (datetime('now'))
     );
     CREATE TABLE IF NOT EXISTS settings (
@@ -283,6 +269,79 @@ export function initDatabase() {
       note TEXT DEFAULT '',
       created_at TEXT DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS offers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      gig_id INTEGER NOT NULL REFERENCES gigs(id) ON DELETE CASCADE,
+      buyer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      message TEXT DEFAULT '',
+      price INTEGER NOT NULL,
+      currency TEXT DEFAULT 'USDT',
+      crypto_network TEXT DEFAULT 'Polygon',
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'accepted', 'rejected', 'withdrawn')),
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS milestones (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      amount INTEGER NOT NULL,
+      currency TEXT DEFAULT 'USDT',
+      crypto_network TEXT DEFAULT 'Polygon',
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'deposited', 'released', 'refunded')),
+      escrow_tx_hash TEXT DEFAULT '',
+      escrow_confirmations INTEGER DEFAULT 0,
+      escrow_verified_at TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS gig_extras (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      gig_id INTEGER NOT NULL REFERENCES gigs(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      price INTEGER NOT NULL,
+      currency TEXT DEFAULT 'USDT',
+      crypto_network TEXT DEFAULT 'Polygon',
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS tickets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      subject TEXT NOT NULL,
+      description TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'in_progress', 'resolved', 'closed')),
+      admin_reply TEXT DEFAULT '',
+      created_at TEXT DEFAULT (datetime('now')),
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS saved_recommendations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL CHECK(type IN ('freelancer','gig','project')),
+      target_id INTEGER NOT NULL,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_saved_user_type ON saved_recommendations(user_id, type);
+
+    CREATE TABLE IF NOT EXISTS dismissed_recommendations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL CHECK(type IN ('freelancer','gig','project')),
+      target_id INTEGER NOT NULL,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_dismissed_user_type ON dismissed_recommendations(user_id, type);
+
+    CREATE TABLE IF NOT EXISTS migrations (
+      name TEXT PRIMARY KEY,
+      applied_at TEXT DEFAULT (datetime('now'))
+    );
   `)
 
   // Run dynamic column additions for existing installations
@@ -319,30 +378,36 @@ export function initDatabase() {
     "ALTER TABLE reviews ADD COLUMN sub_ratings_json TEXT DEFAULT '{}';",
     "ALTER TABLE orders ADD COLUMN revision_count INTEGER DEFAULT 0;",
     "ALTER TABLE orders ADD COLUMN submitted_at TEXT DEFAULT NULL;",
+    "ALTER TABLE orders ADD COLUMN escrow_confirmations INTEGER DEFAULT 0;",
+    "ALTER TABLE orders ADD COLUMN escrow_verified_at TEXT;",
     "ALTER TABLE users ADD COLUMN mode_selected INTEGER DEFAULT 1;",
+    "ALTER TABLE users ADD COLUMN verification_token TEXT DEFAULT NULL;",
+    "ALTER TABLE users ADD COLUMN verification_expires INTEGER DEFAULT NULL;",
+    "ALTER TABLE favorites ADD COLUMN target_type TEXT DEFAULT 'gig';",
+    "ALTER TABLE favorites ADD COLUMN target_id INTEGER;",
   ]
 
   for (const mig of safeMigrations) {
-    try { db.exec(mig) } catch { /* Column already exists */ }
-    // Recommendation tables – ensure they exist on startup
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS saved_recommendations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        type TEXT NOT NULL CHECK(type IN ('freelancer','gig','project')),
-        target_id INTEGER NOT NULL,
-        created_at TEXT DEFAULT (datetime('now'))
-      );
-      CREATE INDEX IF NOT EXISTS idx_saved_user_type ON saved_recommendations(user_id, type);
-      CREATE TABLE IF NOT EXISTS dismissed_recommendations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        type TEXT NOT NULL CHECK(type IN ('freelancer','gig','project')),
-        target_id INTEGER NOT NULL,
-        created_at TEXT DEFAULT (datetime('now'))
-      );
-      CREATE INDEX IF NOT EXISTS idx_dismissed_user_type ON dismissed_recommendations(user_id, type);
-    `);
+    // Check column existence before ALTER TABLE so genuine SQL errors are never swallowed
+    const match = mig.match(/^ALTER TABLE\s+(\w+)\s+ADD COLUMN\s+(\w+)/i)
+    if (match) {
+      const [, table, col] = match
+      const existingCols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
+      if (!existingCols.includes(col)) {
+        db.exec(mig)
+      }
+    }
+  }
+
+  // Ensure partial unique index on non-empty escrow_tx_hash (drop unrestricted index if present)
+  try {
+    const idxSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_orders_escrow_tx_hash'").get()?.sql || ''
+    if (idxSql && !idxSql.toLowerCase().includes('where')) {
+      db.exec('DROP INDEX IF EXISTS idx_orders_escrow_tx_hash')
+    }
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_escrow_tx_hash ON orders (escrow_tx_hash) WHERE escrow_tx_hash IS NOT NULL AND escrow_tx_hash != ''")
+  } catch (e) {
+    console.error('Escrow index migration error:', e)
   }
 
   const countRow = db.prepare('SELECT COUNT(*) as cnt FROM users').get()

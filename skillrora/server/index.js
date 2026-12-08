@@ -5,11 +5,10 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { authLimiter } from './middleware/rateLimiter.js';
 import cors from 'cors';
-import csurf from 'csurf';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { initDatabase, uploadsDir } from './db.js';
+import { initDatabase, db, uploadsDir } from './db.js';
 import authRoutes from './routes/auth.js';
 import marketplaceRoutes from './routes/marketplace.js';
 import projectRoutes from './routes/projects.js';
@@ -47,8 +46,6 @@ app.use(
   })
 );
 
-app.use(csurf({ cookie: true }));
-
 // Rate limiting for authentication routes
 app.use('/api/auth', authLimiter, authRoutes);
 
@@ -66,6 +63,26 @@ app.use('/api/admin', adminRoutes);
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'skillrora-api' });
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  const staticPaths = ['/', '/explore', '/projects', '/talent'];
+  const gigs = db.prepare("SELECT slug FROM gigs WHERE status = 'active'").all();
+  const freelancers = db.prepare("SELECT id FROM users WHERE role = 'freelancer'").all();
+  const projects = db.prepare("SELECT id FROM projects WHERE status = 'open'").all();
+
+  const urls = [
+    ...staticPaths.map((p) => `${baseUrl}${p}`),
+    ...gigs.map((g) => `${baseUrl}/services/${encodeURIComponent(g.slug)}`),
+    ...freelancers.map((f) => `${baseUrl}/freelancers/${f.id}`),
+    ...projects.map((p) => `${baseUrl}/projects/${p.id}`),
+  ];
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+    .map((u) => `  <url><loc>${u}</loc></url>`)
+    .join('\n')}\n</urlset>`;
+  res.type('application/xml').send(xml);
 });
 
 // Catch‑all for undefined API routes

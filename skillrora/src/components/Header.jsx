@@ -13,6 +13,7 @@ export default function Header({ active }) {
   
   const [menuOpen, setMenuOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [walletModalOpen, setWalletModalOpen] = useState(false)
   const [switchingMode, setSwitchingMode] = useState(false)
   const [manualAddr, setManualAddr] = useState('')
@@ -67,6 +68,7 @@ export default function Header({ active }) {
   }
 
   return (
+    <>
     <header className="sk-header">
       <div className="sk-header-inner">
         <Link className="sk-brand" to="/" aria-label="Skillrora home">
@@ -95,8 +97,8 @@ export default function Header({ active }) {
         </nav>
 
         <div className="sk-header-actions">
-          {/* Language Selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {/* Language Selector (Desktop) */}
+          <div className="sk-desktop-only" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <Globe size={16} color="var(--sk-muted)" />
             <select
               className="sk-lang-select"
@@ -106,16 +108,16 @@ export default function Header({ active }) {
             >
               {languages.map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.native} ({l.name})
+                  {l.code.toUpperCase()}
                 </option>
               ))}
             </select>
           </div>
 
-          {/* Web3 Crypto Wallet Button */}
+          {/* Web3 Crypto Wallet Button (Desktop) */}
           <button
             type="button"
-            className={`sk-wallet-btn ${isConnected ? 'connected' : ''}`}
+            className={`sk-wallet-btn sk-desktop-only ${isConnected ? 'connected' : ''}`}
             onClick={() => setWalletModalOpen(true)}
             title={isConnected ? `Connected to ${network}: ${account}` : 'Connect Web3 Crypto Wallet'}
           >
@@ -124,9 +126,6 @@ export default function Header({ active }) {
               <>
                 <span className="sk-wallet-dot" />
                 <span>{shortAccount}</span>
-                <span style={{ fontSize: 10, opacity: 0.8, background: 'rgba(0,0,0,0.06)', padding: '2px 6px', borderRadius: 6 }}>
-                  {network}
-                </span>
               </>
             ) : (
               <span>{t('connectWallet')}</span>
@@ -177,28 +176,52 @@ export default function Header({ active }) {
                   </div>
                 )}
               </div>
-              {user.role !== 'admin' && (
+              <div className="sk-notif-wrap sk-desktop-only">
                 <button
                   type="button"
-                  className="sk-btn sk-btn-outline sk-btn-sm sk-desktop-only"
-                  onClick={handleSwitchMode}
-                  disabled={switchingMode}
-                  title="Switch between Buyer and Seller mode"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                  className="sk-user-pill"
+                  aria-haspopup="menu"
+                  aria-expanded={userMenuOpen}
+                  onClick={() => { setUserMenuOpen((o) => !o); setNotifOpen(false) }}
                 >
-                  <ArrowLeftRight size={13} />
-                  {switchingMode ? 'Switching...' : (user.role === 'client' ? 'Switch to Seller' : 'Switch to Buyer')}
+                  <span className="sk-avatar" style={{ width: 28, height: 28, background: user.tint || '#dbeafe', fontSize: 11 }}>
+                    {user.avatar_url ? <img src={user.avatar_url} alt={user.name} /> : user.initials}
+                  </span>
+                  <span>{user.name.split(' ')[0]}</span>
                 </button>
-              )}
-              <Link className="sk-user-pill sk-desktop-only" to="/my-profile">
-                <span className="sk-avatar" style={{ width: 28, height: 28, background: user.tint || '#dbeafe', fontSize: 11 }}>
-                  {user.avatar_url ? <img src={user.avatar_url} alt={user.name} /> : user.initials}
-                </span>
-                <span>{user.name.split(' ')[0]}</span>
-              </Link>
-              <button type="button" className="sk-btn sk-btn-outline sk-btn-sm sk-desktop-only" onClick={handleLogout}>
-                {t('logout')}
-              </button>
+                {userMenuOpen && (
+                  <div className="sk-user-popover" role="menu">
+                    <div style={{ padding: '6px 10px 10px', borderBottom: '1px solid var(--sk-border)', marginBottom: 6 }}>
+                      <strong style={{ display: 'block', fontSize: 13 }}>{user.name}</strong>
+                      <span style={{ fontSize: 12, color: 'var(--sk-muted)', textTransform: 'capitalize' }}>{user.role} mode</span>
+                    </div>
+                    <Link to="/my-profile" className="sk-user-menu-item" onClick={() => setUserMenuOpen(false)}>
+                      {t('myProfile')}
+                    </Link>
+                    <Link to="/payments" className="sk-user-menu-item" onClick={() => setUserMenuOpen(false)}>
+                      {t('payments')}
+                    </Link>
+                    {user.role !== 'admin' && (
+                      <button
+                        type="button"
+                        className="sk-user-menu-item"
+                        onClick={() => { setUserMenuOpen(false); handleSwitchMode() }}
+                        disabled={switchingMode}
+                      >
+                        <ArrowLeftRight size={14} />
+                        {switchingMode ? 'Switching...' : (user.role === 'client' ? 'Switch to Seller' : 'Switch to Buyer')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="sk-user-menu-item danger"
+                      onClick={() => { setUserMenuOpen(false); handleLogout() }}
+                    >
+                      {t('logout')}
+                    </button>
+                  </div>
+                )}
+              </div>
             </>
           ) : (
             <>
@@ -250,9 +273,37 @@ export default function Header({ active }) {
             <Link to="/signup" onClick={() => setMenuOpen(false)}>{t('signup')}</Link>
           </>
         )}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--sk-border)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Globe size={16} color="var(--sk-muted)" />
+            <select
+              className="sk-lang-select"
+              style={{ flex: 1 }}
+              value={lang}
+              onChange={(e) => setLang(e.target.value)}
+              aria-label="Select Language (Mobile)"
+            >
+              {languages.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.native} ({l.name})
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            className={`sk-wallet-btn ${isConnected ? 'connected' : ''}`}
+            style={{ width: '100%', justifyContent: 'center', padding: '10px 14px' }}
+            onClick={() => { setMenuOpen(false); setWalletModalOpen(true) }}
+          >
+            <Wallet size={15} />
+            <span>{isConnected ? `${shortAccount} (${network})` : t('connectWallet')}</span>
+          </button>
+        </div>
       </div>
+    </header>
 
-      {/* Web3 Wallet Modal */}
+      {/* Web3 Wallet Modal (rendered outside <header> so backdrop-filter does not trap fixed positioning) */}
       {walletModalOpen && (
         <div style={{
           position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(15, 23, 42, 0.6)',
@@ -346,6 +397,6 @@ export default function Header({ active }) {
           </div>
         </div>
       )}
-    </header>
+    </>
   )
 }

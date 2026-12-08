@@ -75,6 +75,9 @@ export default function FreelancerDashboard() {
   }
 
   const s = dash?.stats || {}
+  const primaryEarning = s.earningsByCrypto?.[0]
+  const verifiedEarningsTotal = primaryEarning?.total ?? s.verifiedEarnings ?? 0
+  const verifiedEarningsCurrency = primaryEarning?.crypto_currency || 'USDT'
 
   return (
     <div className="page">
@@ -115,7 +118,7 @@ export default function FreelancerDashboard() {
           <div className="sk-card">
             <span style={{ fontSize: 13, color: 'var(--sk-muted)' }}>Verified Crypto Earnings</span>
             <strong style={{ display: 'block', fontSize: 28, marginTop: 6 }}>
-              {s.verifiedEarnings ?? 0} <span style={{ fontSize: 16 }}>USDT</span>
+              {verifiedEarningsTotal} <span style={{ fontSize: 16 }}>{verifiedEarningsCurrency}</span>
             </strong>
             <span style={{ fontSize: 11, color: 'var(--sk-muted)' }}>Paid directly to wallet</span>
           </div>

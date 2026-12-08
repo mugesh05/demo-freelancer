@@ -136,39 +136,11 @@ export default function Payments() {
                   <th style={{ padding: '12px 14px' }}>Asset &amp; Network</th>
                   <th style={{ padding: '12px 14px' }}>Counterparty</th>
                   <th style={{ padding: '12px 14px' }}>Gross</th>
-                  <th style={{ padding: '12px 14px' }}>Fee (10%)</th>
+                  <th style={{ padding: '12px 14px' }}>Platform Fee</th>
                   <th style={{ padding: '12px 14px' }}>Net Payout</th>
                   <th style={{ padding: '12px 14px' }}>Escrow Status</th>
                   <th style={{ padding: '12px 14px' }}>On-Chain Proof</th>
                 </tr>
-                      {order.escrow_status === 'pending_deposit' && (
-                        <tr key={`verify-${order.id}`} style={{ borderBottom: '1px solid var(--sk-border)' }}>
-                          <td colSpan={8} style={{ padding: '8px 14px' }}>
-                            <button
-                              className="sk-btn sk-btn-sm sk-btn-primary"
-                              onClick={async () => {
-                                try {
-                                  const resp = await api('/api/payments/escrow/verify', {
-                                    method: 'POST',
-                                    body: JSON.stringify({
-                                      orderId: order.id,
-                                      txHash: order.tx_hash,
-                                      network: order.crypto_network,
-                                      tokenAddress: order.token_address || '', // placeholder
-                                      amount: order.amount,
-                                    }),
-                                    headers: { 'Content-Type': 'application/json' },
-                                  });
-                                  setAlert({ type: 'success', text: 'Escrow verified' });
-                                  load();
-                                } catch (e) {
-                                  setAlert({ type: 'error', text: e?.message || 'Verification failed' });
-                                }
-                              }}
-                            >Verify Escrow</button>
-                          </td>
-                        </tr>
-                      )}
 
               </thead>
               <tbody>
@@ -239,35 +211,6 @@ export default function Payments() {
                         )}
                       </td>
                     </tr>
-                      {order.escrow_status === 'pending_deposit' && (
-                        <tr key={`verify-${order.id}`} style={{ borderBottom: '1px solid var(--sk-border)' }}>
-                          <td colSpan={8} style={{ padding: '8px 14px' }}>
-                            <button
-                              className="sk-btn sk-btn-sm sk-btn-primary"
-                              onClick={async () => {
-                                try {
-                                  const resp = await api('/api/payments/escrow/verify', {
-                                    method: 'POST',
-                                    body: JSON.stringify({
-                                      orderId: order.id,
-                                      txHash: order.tx_hash,
-                                      network: order.crypto_network,
-                                      tokenAddress: order.token_address || '', // placeholder
-                                      amount: order.amount,
-                                    }),
-                                    headers: { 'Content-Type': 'application/json' },
-                                  });
-                                  setAlert({ type: 'success', text: 'Escrow verified' });
-                                  load();
-                                } catch (e) {
-                                  setAlert({ type: 'error', text: e?.message || 'Verification failed' });
-                                }
-                              }}
-                            >Verify Escrow</button>
-                          </td>
-                        </tr>
-                      )}
-
                   )
                 })}
               </tbody>

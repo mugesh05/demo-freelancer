@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Coins, Lock, Search, ShieldCheck, Sparkles, Star, Zap } from 'lucide-react'
 import Header from '../components/Header.jsx'
 import Footer from '../components/Footer.jsx'
+import SEO from '../components/SEO.jsx'
 import { api } from '../lib/api.js'
 import { useLanguage } from '../context/LanguageContext.jsx'
 import { CATEGORIES } from '../data/categories.js'
@@ -43,6 +44,10 @@ export default function Home() {
 
   return (
     <div className="page">
+      <SEO
+        title="Skillrora — Decentralized Crypto Freelance Marketplace"
+        description="Hire vetted Web3, AI, design, and software freelancers on Skillrora. Settle milestone payments in USDT, USDC, ETH, or BTC with smart contract escrow."
+      />
       <Header active="home" />
       <main>
         {/* Hero */}
